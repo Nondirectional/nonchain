@@ -1,30 +1,55 @@
 # Nonchain TODO
 
-> 大模型应用开发库待完善功能清单
+基于 [0.11.1](CHANGELOG.md) 整理。优先修复影响首次使用和运行结果的问题，再补齐常用开发能力。低优先级列出可选方向，按实际需求选做。
 
----
+## 高优先级 · 修复现有行为
 
-## 高优先级（核心能力缺口）
+- [ ] **修复首次对话示例。** [README](README.md#首次对话) 和[快速开始](docs/overview/getting-started.md) 都调用了不存在的 `getContent()`。改用 [`ChatResult.content()`](chain/src/main/java/com/non/chain/ChatResult.java)，在快速开始中补齐 `LLM` 导入，确保两个示例在 Java 11 下都能编译。
+- [ ] **避免解析文档时丢失正文。** [HTML 解析器](chain-document/src/main/java/com/non/chain/document/html/HtmlDocumentReader.java) 会跳过 `<p>` 和 `<div>` 内的文本，[Markdown 解析器](chain-document/src/main/java/com/non/chain/document/markdown/MarkdownDocumentReader.java) 会漏掉列表和引用。用混合样本验证解析结果按原顺序保留每段正文，且没有重复。
+- [ ] **统一 Agent 返回的上下文窗口。** [Agent](chain/src/main/java/com/non/chain/agent/Agent.java) 只在开启 Trace 时回填 `contextWindow`。模型声明窗口为 8192 时，无论是否开启 Trace，同步和流式调用都应返回 8192。未声明时应返回 `-1`。
+- [ ] **修正失败链路的状态。** Agent 和 [Graph](chain/src/main/java/com/non/chain/flow/Graph.java) 抛出异常时，根 span 仍可能被[记录为成功](chain/src/main/java/com/non/chain/trace/Tracer.java)。模拟模型调用失败、节点抛错，确认对应的 `agent_run` 或 `graph_run` 为 `error`，并能从原异常取回 `runtimeId`。
+- [ ] **明确工作流快照的复制范围。** [工作流文档](docs/graph/workflow.md) 承诺深拷贝，但 [State](chain/src/main/java/com/non/chain/flow/State.java) 只复制外层容器。用后续节点修改嵌套列表的用例验证事件与历史记录的值，让文档、实现和测试对可变对象的处理一致。
+- [ ] **限制图工作流的循环步数。** 当前路由可以反复指向同一节点，执行历史会持续增长。支持配置步数上限，用自循环验证超限后停止并报告所在节点，用正常退出的循环验证不会提前终止。
 
-- [x] **流式输出 (Streaming)** — `streamChat()` 已支持逐 token 流式返回，包含思考内容和工具调用流式
-- [x] **多 LLM Provider 支持** — 已通过 `AbstractOpenAILLM` 抽象基类 + `OpenAICompatibleLLM` 通用 provider 实现多 Provider 架构，支持 vllm-openai、Ollama、LiteLLM 等任何 OpenAI 兼容端点。DashScope 已重构为子类
-- [ ] **Prompt 模板系统** — 没有 Prompt 模板管理（变量替换、模板复用），实际开发中大量 prompt 需要参数化
-- [x] **对话记忆 (Memory)** — ChatMemory 策略接口 + ChatMemoryStore 存储接口，内置滑动窗口 (`MessageWindowChatMemory`) 和 Token 裁剪 (`TokenWindowChatMemory`) 策略，InMemory 和 MySQL 持久化实现，Agent 集成支持多轮对话
-- [ ] **结构化输出解析 (Output Parser)** — 目前只有 `OutputFormat.JSON_OBJECT`，缺少将 JSON 反序列化为 Java POJO 的 `OutputParser<T>` 抽象
+## 中优先级 · 补齐常用能力和测试
 
-## 中优先级（开发体验 & 易用性）
+### 模型调用
 
-- [x] **Reranker 重排序** — `Reranker` 接口 + `OpenAICompatibleReranker` 实现（vLLM /v1/rerank），已集成到 ElasticsearchKnowledgeStore
-- [ ] **RAG 高级封装** — 底层组件齐全，但缺少开箱即用的 RAG Pipeline（retrieve → inject prompt → call LLM）
-- [x] **回调/可观测性 (Callback & Observability)** — `ChainCallback` 统一回调机制已实现，覆盖 LLM/Tool/Retrieval/Graph 的 Start/Complete/Error 生命周期，含 Token 用量统计（`TokenUsage`）、延迟追踪（`latencyMs`）、traceId 关联（`ChainTrace`）和多订阅者组合（`CompositeCallback`）。配套的工具拦截器（`BeforeToolCall`/`AfterToolCall`）提供与 callback 正交的控制层（阻止/改写工具调用）。**执行链路遥测（Trace Telemetry）** 已补齐：opt-in 录制整棵执行链路（Agent/Flow/SubAgent/LLM/工具）的 OTel 风格 span 树（`trace/` 包），单一 runtimeId、SubAgent 全树下钻（录制层正交于用户面 callback，绕开 noop 隔离）、可插拔 `TraceStore` SPI + 内置 `InMemoryTraceStore`、`Trace` JSON 序列化、失败路径保留原异常类型 + suppressed marker 提取 runtimeId。持久化 store（`MysqlTraceStore` / `PostgresTraceStore`）已在 `chain-mysql` / `chain-postgres` 模块提供；OTel/LangSmith exporter 仍为后续（写一个 `TraceStore` 实现或 exporter 即可）
-- [x] **Agent 高级抽象** — 基础 Agent 自动工具循环与委派型 SubAgent 已实现（DIRECT/DELEGATE、前台/后台并行、自动 join、steer、resume、graceful max turns、并发控制与熔断）。0.11.0 新增 `SkillRegistry` 过程性知识注入、SubAgent Skill 预加载、`AgentEvent.SubAgentProgress` 实时内部事件，以及父 system 隔离、完整工具调用组和多 system Chat Template 请求归一化。ReAct Agent、Plan-and-Execute、多专家协作等高层 Agent 模式仍待实现
-- [ ] **重试 & 容错** — 缺少内置重试机制（Rate Limit 429、网络超时）、fallback 主备切换、速率限制器
-- [ ] **响应缓存** — 缺少 LLM 响应缓存（相同 prompt 不重复调用），降低开发调试成本
+- [ ] **复用 Prompt 模板。** 支持具名变量替换和占位符转义。验证同一模板能用不同参数重复渲染，漏传参数时指出变量名。
+- [ ] **把结构化输出解析为 Java 对象。** 在 [`OutputFormat.JSON_OBJECT`](docs/llm/structured-output.md) 之上提供 `OutputParser<T>`。用嵌套对象验证字段映射，区分非法 JSON 和字段类型不匹配。
+- [ ] **配置超时与重试。** [OpenAI 兼容客户端](docs/llm/openai-compatible-llm.md) 目前使用固定超时。将底层 SDK 的重试计入总次数，用模拟服务验证 429 和超时不超过重试上限、参数错误不重试、流式输出不重复。
+- [ ] **提供请求前的 Token 预算检查。** 复用已有的 `JtokkitTokenizer` 和窗口元数据，估算消息与工具定义的用量并预留输出空间。验证预算内正常发送、超限时给出明确提示、窗口未知时不误拦截。
 
-## 低优先级（生态扩展）
+### 文档入库与检索
 
-- [ ] **更多向量存储** — 目前只有 ES，可考虑 Milvus、Chroma、Redis 等
-- [ ] **更多文档格式** — 缺少 Excel、CSV、PPT 解析
-- [ ] **网页加载器** — URL 抓取 + HTML 转 ParsedDocument
-- [ ] **异步/响应式支持** — CompletableFuture 或 Reactive Stream
-- [ ] **Token 计数** — jtokkit 已在 document 模块使用，但未暴露到 LLM 层做 Token 限制管理
+- [ ] **简化文档入库。** 串联解析、清洗、切分、批量向量化和 `KnowledgeStore` 写入。用同一文档重复导入两次，验证片段不重复，并能按来源和序号定位原文。
+- [ ] **补全 RAG 问答流程。** [GraphKnowledgeExample](chain-example/src/main/java/com/non/chain/example/GraphKnowledgeExample.java) 目前只打印检索到的上下文。封装检索、拼接上下文和调用 LLM 的流程，示例能返回答案和来源，并展示无命中时的处理。
+- [ ] **扩大重排序的候选范围。** [检索模块](chain-elasticsearch/src/main/java/com/non/chain/knowledge/elasticsearch/ElasticsearchKnowledgeStore.java) 在重排序前已将结果限制为 `size` 条。分开设置候选数和返回数。用 10 条候选做测试，让重排序器给原第 4 名最高分，验证最终返回 3 条且该片段排在首位。
+- [ ] **校正混合检索文档。** [文档](docs/elasticsearch/hybrid-retrieval.md) 写的是 Elasticsearch 原生融合，[实现](chain-elasticsearch/src/main/java/com/non/chain/knowledge/elasticsearch/HybridRetriever.java) 在 Java 端合并两路结果。更新文档和示例的环境要求，说明 RRF 和 Linear 的实际执行位置与参数。
+- [ ] **补充 Elasticsearch 自动化测试。** [检索模块](chain-elasticsearch/) 目前没有测试。用固定数据验证向量、BM25、混合检索及元数据过滤，覆盖无命中和跨知识库隔离，让 [CI](.github/workflows/ci.yml) 报告该模块的测试结果。
+
+### 回调、存储与开发文档
+
+- [ ] **补齐 Agent 回调中的 Token 用量。** Agent 构造 [`LlmCompleteEvent`](chain/src/main/java/com/non/chain/callback/event/LlmCompleteEvent.java) 时将用量传为 `null`。用带统计数据的模型响应验证回调与 `ChatResult.tokenUsage()` 一致，模型未返回用量时保持为空。
+- [ ] **允许控制 Trace 记录的内容。** 开启录制后会采集消息、工具参数、结果和节点状态。提供按字段省略或脱敏的选项，用测试标记验证存储和导出的 JSON 都不含被过滤的原文。
+- [ ] **验证真实数据库上的持久化。** [MySQL](chain-mysql/) 和 [PostgreSQL](chain-postgres/) 模块现有测试使用 H2。在两种数据库上分别执行随模块提供的建表脚本，验证对话记忆和 Trace 的写入、更新与读回。
+- [ ] **同步示例和文档索引。** [快速开始](docs/overview/getting-started.md) 仍写有 20 个示例，[示例索引](docs/examples/overview.md) 已列出 34 个。统一引用示例索引，并验证 [llms.txt](llms.txt) 能找到 OpenAI 兼容和 vLLM 两篇文档。
+
+## 低优先级 · 可选扩展
+
+- [ ] **限流与备用模型。** 验证并发请求遵守配置的速率上限，主模型持续不可用时能切换到备用模型并记录实际调用的模型。
+- [ ] **响应缓存。** 提供可关闭、有过期时间的缓存。验证相同请求可复用结果，不同模型、参数或租户之间互不命中。
+- [ ] **异步调用。** 为已有的同步与流式接口提供 `CompletableFuture` 或响应式适配，验证成功、异常和取消三条路径。
+- [ ] **遥测导出。** 基于 `TraceStore` 接入 OpenTelemetry 或 LangSmith，验证导出后能还原父子关系、耗时与失败状态。
+- [ ] **高层 Agent 模式。** 基于已有工具循环和 SubAgent，选取 ReAct、Plan-and-Execute 或多专家协作中的一种，提供可复现的执行步骤和失败退出示例。
+- [ ] **扩展向量存储。** 按需求从 Milvus、Chroma、Redis 中选择后端，实现 `KnowledgeStore`，验证写入、检索和删除，说明不支持的检索能力。
+- [ ] **扩展文档格式。** 为 CSV、Excel、PowerPoint 增加解析器。逐种用样例文件验证表格行列或幻灯片顺序，并保留来源信息。
+- [ ] **从 URL 加载网页。** 复用 HTML 解析器生成 `ParsedDocument`，保留来源 URL，覆盖超时、重定向和响应过大的情况。
+
+## 已完成
+
+- [x] 多模型接入与流式输出，支持 DashScope、vLLM 和其他 OpenAI 兼容端点。
+- [x] 对话记忆支持消息数窗口和 Token 窗口，可使用内存、MySQL 或 PostgreSQL 存储。
+- [x] Elasticsearch 支持向量、BM25 和混合检索，已接入 Reranker 重排序。
+- [x] Agent 支持工具循环、工具拦截器、SubAgent 前后台委派和 Skill 注入。
+- [x] 统一回调和执行链路录制已可用，支持 JSON 序列化及内存、MySQL、PostgreSQL 存储。
