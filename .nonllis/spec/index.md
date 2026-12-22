@@ -7,14 +7,10 @@
 
 ## Pre-Development Checklist
 
-写代码前按需阅读（当前还没有沉淀任何规范文件）：
-
-- （暂无。第一次跑 nonllis-update-spec 后，在这里登记第一个规范文件。）
+- 修改 Agent、Graph、State 或 Trace 前阅读[执行结果与状态快照](execution.md)。
 
 ---
 
 ## Quality Check
 
-提交前检查（当前还没有项目特有规则）：
-
-- （暂无。修过本可由规范预防的 bug、或定了新约定时，用 nonllis-update-spec 写进来。）
+- 执行路径变更按[回归检查](execution.md#回归检查)核对成功、失败和边界行为。

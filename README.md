@@ -76,10 +76,17 @@ groupId 为 `io.github.nondirectional`（注意：`com.non.chain.*` 是 Java 包
 ### 首次对话
 
 ```java
-LLM llm = new DashscopeLLM("your-api-key", "qwen-plus");
+import com.non.chain.ChatResult;
+import com.non.chain.provider.DashscopeLLM;
+import com.non.chain.provider.LLM;
 
-ChatResult result = llm.chat("你是一个助手", "你好");
-System.out.println(result.getContent());
+public class QuickStart {
+    public static void main(String[] args) {
+        LLM llm = new DashscopeLLM("qwen-plus");
+        ChatResult result = llm.chat("你是一个助手", "你好");
+        System.out.println(result.content());
+    }
+}
 ```
 
 运行示例需设置环境变量：`export DASHSCOPE_API_KEY=your-api-key`
@@ -231,22 +238,23 @@ skill 在 function 列表里以**无参数 function** 出现，激活时触发 `
 
 ### 工作流编排
 
-基于有向图的多步骤编排，节点处理 + 条件路由，`State` 在节点间流转。
+节点通过 `State` 传递数据，条件边决定下一步。每次运行默认最多执行 1000 步，可通过 `maxSteps` 调整。
 
 ```java
-Graph graph = Graph.builder()
-        .addNode(Node.of("classify", state -> state))      // 分类节点
-        .addNode(Node.of("technical", state -> state))     // 技术问题处理
-        .addNode(Node.of("general", state -> state))       // 通用问题处理
+Graph graph = Graph.builder("questions")
+        .maxSteps(10)
+        .addNode(new Node("classify", state -> state))      // 分类节点
+        .addNode(new Node("technical", state -> state))     // 技术问题处理
+        .addNode(new Node("general", state -> state))       // 通用问题处理
         .addEdge(Edge.conditional("classify", state -> {
             String type = state.getOrDefault("type", "general");
             return type.equals("technical") ? "technical" : "general";
         }))
-        .startNode("classify")
+        .start("classify")
         .build();
 
-GraphResult result = graph.run(State.of(Map.of(), List.of(
-        Message.user("什么是 JVM 调优？")));
+State initial = new State().put("type", "technical").addMessage(Message.user("什么是 JVM 调优？"));
+GraphResult result = graph.run(initial);
 ```
 
 📖 文档：[图工作流引擎](docs/graph/workflow.md)
@@ -286,7 +294,7 @@ Trace trace = store.getTrace(runtimeId).orElseThrow();
 System.out.println(trace.toJson());                          // 序列化整棵 span 树
 ```
 
-`TraceStore` 是 SPI，内置 `InMemoryTraceStore`；`chain-mysql` / `chain-postgres` 提供持久化实现（`MysqlTraceStore` / `PostgresTraceStore`，建表 SQL 见各模块 `trace_span.sql`）。**失败路径**也能从异常链提取 runtimeId：`TraceRuntimeIds.find(e)`。
+`TraceStore` 内置 `InMemoryTraceStore`，`chain-mysql` 和 `chain-postgres` 提供持久化实现（`MysqlTraceStore`、`PostgresTraceStore`，建表 SQL 见各模块 `trace_span.sql`）。启用录制后，Agent 或 Graph 抛出的异常会使对应运行 span 标记为 `error`。调用方可以通过 `TraceRuntimeIds.find(e)` 从原异常中提取 `runtimeId`。
 
 > 边界声明：nonchain 是库，**只到 Java API（`getTrace(id)` + JSON 序列化）**，不起 HTTP、不画 UI。可视化是独立消费端。
 

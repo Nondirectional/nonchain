@@ -14,6 +14,7 @@ import java.util.function.Consumer;
 public class Graph {
 
     public static final String END = "__END__";
+    private static final int DEFAULT_MAX_STEPS = 1000;
 
     private final String name;
     private final String startNode;
@@ -23,9 +24,10 @@ public class Graph {
     private final ChainCallback callback;
     /** 执行链路遥测（trace 录制，可空；null = 未启用 = 零开销零行为变化）。 */
     private final Tracer tracer;
+    private final int maxSteps;
 
     private Graph(String name, String startNode, Map<String, Node> nodes, Map<String, Edge> edges,
-                  Consumer<GraphEvent> onEvent, ChainCallback callback, Tracer tracer) {
+                  Consumer<GraphEvent> onEvent, ChainCallback callback, Tracer tracer, int maxSteps) {
         this.name = name;
         this.startNode = startNode;
         this.nodes = nodes;
@@ -33,6 +35,7 @@ public class Graph {
         this.onEvent = onEvent;
         this.callback = callback;
         this.tracer = tracer;
+        this.maxSteps = maxSteps;
     }
 
     public String name() {
@@ -46,15 +49,13 @@ public class Graph {
         // 启用录制：建 graph_run 根 span 包住整个执行。
         // current 为空 → 新根；非空 → startChild（支持子图嵌套 / Flow 节点体内的 graph.run()）。
         Tracer.ScopedSpan rootSpan = tracer.startSpan(SpanAttributes.SpanType.GRAPH_RUN, name);
-        rootSpan.putAttribute(SpanAttributes.GRAPH_NAME, name);
-        rootSpan.putAttribute(SpanAttributes.START_NODE, startNode);
         try {
+            rootSpan.putAttribute(SpanAttributes.GRAPH_NAME, name);
+            rootSpan.putAttribute(SpanAttributes.START_NODE, startNode);
             return runWithoutTrace(initialState).withRuntimeId(rootSpan.runtimeId());
-        } catch (RuntimeException | Error e) {
-            // 失败路径：原异常类型/语义不变，仅附加 suppressed trace marker
-            TraceRuntimeIds.attach(e, rootSpan.runtimeId());
-            throw e;
-        } catch (Exception e) {
+        } catch (Exception | Error e) {
+            // 失败路径：先标错根 span，再附 runtimeId，保持原异常类型/语义不变
+            rootSpan.markError(e);
             TraceRuntimeIds.attach(e, rootSpan.runtimeId());
             throw e;
         } finally {
@@ -78,25 +79,29 @@ public class Graph {
         boolean trace = tracer != null;
 
         while (nextNode != null && !END.equals(nextNode)) {
+            if (executedNodes.size() >= maxSteps) {
+                String errorMsg = "已达到最大步数上限: " + maxSteps + "，待执行节点: " + nextNode;
+                emitFailureEvents(nextNode, current, errorMsg, executedNodes);
+                throw new IllegalStateException(errorMsg);
+            }
+
             Node node = nodes.get(nextNode);
             if (node == null) {
                 String errorMsg = "未找到节点: " + nextNode;
-                emit(GraphEvent.nodeError(nextNode, new State(current), errorMsg));
-                emit(GraphEvent.graphError(new State(current), errorMsg));
-                List<String> finalExecutedNodes = Collections.unmodifiableList(executedNodes);
-                emit(GraphEvent.graphEnd(current, finalExecutedNodes));
+                emitFailureEvents(nextNode, current, errorMsg, executedNodes);
                 throw new IllegalStateException(errorMsg);
             }
 
             String currentNodeName = nextNode;
             Tracer.ScopedSpan nodeSpan = trace
                     ? tracer.startSpan(SpanAttributes.SpanType.GRAPH_NODE, currentNodeName) : null;
-            if (nodeSpan != null) {
-                nodeSpan.putAttribute(SpanAttributes.NODE_NAME, currentNodeName);
-                nodeSpan.putAttribute(SpanAttributes.STATE_IN, current.data());
-            }
 
             try {
+                if (nodeSpan != null) {
+                    nodeSpan.putAttribute(SpanAttributes.NODE_NAME, currentNodeName);
+                    nodeSpan.putAttribute(SpanAttributes.STATE_IN, current.data());
+                }
+
                 emit(GraphEvent.of(GraphEvent.Type.NODE_START, currentNodeName, new State(current)));
 
                 current = node.apply(current);
@@ -114,11 +119,7 @@ public class Graph {
                 } else {
                     nextNode = null;
                 }
-                if (nodeSpan != null) {
-                    nodeSpan.close();
-                    nodeSpan = null;
-                }
-            } catch (Exception e) {
+            } catch (Exception | Error e) {
                 String errorMsg = e.getMessage();
                 if (nodeSpan != null) {
                     nodeSpan.putAttribute(SpanAttributes.ERROR, errorMsg);
@@ -126,18 +127,28 @@ public class Graph {
                     nodeSpan.close();
                     nodeSpan = null;
                 }
-                emit(GraphEvent.nodeError(currentNodeName, new State(current), errorMsg));
-                emit(GraphEvent.graphError(new State(current), errorMsg));
-                List<String> finalExecutedNodes = Collections.unmodifiableList(executedNodes);
-                emit(GraphEvent.graphEnd(current, finalExecutedNodes));
+                if (e instanceof Exception) {
+                    emitFailureEvents(currentNodeName, current, errorMsg, executedNodes);
+                }
                 throw e;
+            } finally {
+                if (nodeSpan != null) {
+                    nodeSpan.close();
+                }
             }
         }
 
         List<String> finalExecutedNodes = Collections.unmodifiableList(executedNodes);
-        emit(GraphEvent.graphEnd(current, finalExecutedNodes));
+        emit(GraphEvent.graphEnd(new State(current), finalExecutedNodes));
 
         return new GraphResult(current, Collections.unmodifiableList(history), finalExecutedNodes);
+    }
+
+    private void emitFailureEvents(String nodeName, State state, String errorMsg, List<String> executedNodes) {
+        emit(GraphEvent.nodeError(nodeName, new State(state), errorMsg));
+        emit(GraphEvent.graphError(new State(state), errorMsg));
+        List<String> finalExecutedNodes = Collections.unmodifiableList(executedNodes);
+        emit(GraphEvent.graphEnd(new State(state), finalExecutedNodes));
     }
 
     private void emit(GraphEvent event) {
@@ -165,6 +176,7 @@ public class Graph {
         private Consumer<GraphEvent> onEvent;
         private ChainCallback callback;
         private TraceStore traceStore;
+        private int maxSteps = DEFAULT_MAX_STEPS;
 
         private Builder(String name) {
             this.name = name;
@@ -177,6 +189,17 @@ public class Graph {
 
         public Builder start(String nodeName) {
             this.startNode = nodeName;
+            return this;
+        }
+
+        /**
+         * 设置单次执行允许的最大节点步数（必须为正数，默认 1000）。
+         */
+        public Builder maxSteps(int maxSteps) {
+            if (maxSteps <= 0) {
+                throw new IllegalArgumentException("maxSteps 必须为正数: " + maxSteps);
+            }
+            this.maxSteps = maxSteps;
             return this;
         }
 
@@ -244,7 +267,7 @@ public class Graph {
             }
             Tracer tracer = traceStore != null ? new Tracer(traceStore) : null;
             return new Graph(name, startNode, nodes, edges, onEvent,
-                    callback != null ? callback : ChainCallbackUtil.noop(), tracer);
+                    callback != null ? callback : ChainCallbackUtil.noop(), tracer, maxSteps);
         }
     }
 }

@@ -91,10 +91,70 @@ public class GraphTraceTest {
         Optional<String> rid = TraceRuntimeIds.find(caught);
         assertTrue(rid.isPresent());
         Trace trace = store.getTrace(rid.get()).get();
+        Span root = trace.spans().stream()
+                .filter(s -> "graph_run".equals(s.type())).findFirst().get();
+        assertNull(root.parentSpanId());
+        assertEquals("error", root.status());
+        assertEquals("节点炸了", root.error());
         Span errNode = trace.spans().stream()
                 .filter(s -> "graph_node".equals(s.type())).findFirst().get();
         assertEquals("error", errNode.status());
         assertEquals("节点炸了", errNode.attributes().get(SpanAttributes.ERROR));
+    }
+
+    @Test
+    public void errorFromNodeClosesSpanStackAndAllowsSameThreadRerun() {
+        InMemoryTraceStore store = new InMemoryTraceStore();
+        AssertionError expected = new AssertionError("节点 Error");
+        Graph failing = Graph.builder("error-stack")
+                .traceStore(store)
+                .addNode(node("boom", state -> { throw expected; }))
+                .addEdge(Edge.of("boom", Graph.END))
+                .start("boom")
+                .build();
+
+        AssertionError caught = null;
+        try {
+            failing.run(new State());
+        } catch (AssertionError e) {
+            caught = e;
+        }
+        assertSame(expected, caught);
+        assertNull(Tracer.current());
+        assertNull(Tracer.currentSpan());
+
+        Optional<String> failedRuntimeId = TraceRuntimeIds.find(caught);
+        assertTrue(failedRuntimeId.isPresent());
+        Trace failedTrace = store.getTrace(failedRuntimeId.get()).get();
+        Span failedRoot = failedTrace.spans().stream()
+                .filter(span -> "graph_run".equals(span.type())).findFirst().get();
+        Span failedNode = failedTrace.spans().stream()
+                .filter(span -> "graph_node".equals(span.type())).findFirst().get();
+        assertNull(failedRoot.parentSpanId());
+        assertEquals("error", failedRoot.status());
+        assertEquals("节点 Error", failedRoot.error());
+        assertEquals("error", failedNode.status());
+        assertEquals("节点 Error", failedNode.attributes().get(SpanAttributes.ERROR));
+
+        Graph succeeding = Graph.builder("after-error")
+                .traceStore(store)
+                .addNode(node("ok", state -> state.put("ok", true)))
+                .addEdge(Edge.of("ok", Graph.END))
+                .start("ok")
+                .build();
+        GraphResult result = succeeding.run(new State());
+        assertNotNull(result.runtimeId());
+        assertNotEquals(failedRuntimeId.get(), result.runtimeId());
+
+        Trace nextTrace = store.getTrace(result.runtimeId()).get();
+        Span nextRoot = nextTrace.spans().stream()
+                .filter(span -> "graph_run".equals(span.type())).findFirst().get();
+        assertNull(nextRoot.parentSpanId());
+        assertEquals(result.runtimeId(), nextRoot.spanId());
+        assertEquals("ok", nextRoot.status());
+        for (Span span : nextTrace.spans()) {
+            assertEquals(result.runtimeId(), span.runtimeId());
+        }
     }
 
     @Test

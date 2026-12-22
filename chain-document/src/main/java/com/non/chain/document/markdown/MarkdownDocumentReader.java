@@ -20,9 +20,11 @@ import java.util.Set;
 
 import org.commonmark.node.Code;
 import org.commonmark.node.FencedCodeBlock;
+import org.commonmark.node.HardLineBreak;
 import org.commonmark.node.Heading;
 import org.commonmark.node.Node;
 import org.commonmark.node.Paragraph;
+import org.commonmark.node.SoftLineBreak;
 import org.commonmark.node.Text;
 import org.commonmark.parser.Parser;
 
@@ -46,10 +48,7 @@ public class MarkdownDocumentReader implements DocumentReader {
 
         Node node = document.getFirstChild();
         while (node != null) {
-            DocumentElement element = convertNode(node, lineNumber);
-            if (element != null) {
-                elements.add(element);
-            }
+            collectNode(node, elements, lineNumber);
             lineNumber += countLines(node);
             node = node.getNext();
         }
@@ -62,6 +61,20 @@ public class MarkdownDocumentReader implements DocumentReader {
         return ParsedDocument.builder(metadata)
                 .elements(elements)
                 .build();
+    }
+
+    private void collectNode(Node node, List<DocumentElement> elements, int lineNumber) {
+        DocumentElement element = convertNode(node, lineNumber);
+        if (element != null) {
+            elements.add(element);
+            return;
+        }
+
+        Node child = node.getFirstChild();
+        while (child != null) {
+            collectNode(child, elements, lineNumber);
+            child = child.getNext();
+        }
     }
 
     private DocumentElement convertNode(Node node, int lineNumber) {
@@ -116,6 +129,10 @@ public class MarkdownDocumentReader implements DocumentReader {
             sb.append(((Text) node).getLiteral());
         } else if (node instanceof Code) {
             sb.append(((Code) node).getLiteral());
+        } else if (node instanceof SoftLineBreak) {
+            sb.append(' ');
+        } else if (node instanceof HardLineBreak) {
+            sb.append('\n');
         } else {
             Node child = node.getFirstChild();
             while (child != null) {

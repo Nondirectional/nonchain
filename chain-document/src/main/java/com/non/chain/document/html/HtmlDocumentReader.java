@@ -23,12 +23,17 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public class HtmlDocumentReader implements DocumentReader {
 
     private static final Set<String> SUPPORTED_EXTENSIONS = Set.of("html", "htm");
 
     private static final Set<String> HEADING_TAGS = Set.of("h1", "h2", "h3", "h4", "h5", "h6");
+
+    private static final Set<String> IGNORED_TAGS = Set.of("script", "style");
+
+    private static final Pattern HTML_WHITESPACE = Pattern.compile("[ \\t\\n\\r\\f]+");
 
     @Override
     public boolean supports(String extension) {
@@ -45,7 +50,9 @@ public class HtmlDocumentReader implements DocumentReader {
         List<DocumentElement> elements = new ArrayList<>();
         Element body = doc.body();
         if (body != null) {
-            processNode(body, elements, 1);
+            StringBuilder pendingText = new StringBuilder();
+            processChildren(body, elements, pendingText, 1);
+            flushText(pendingText, elements, 1);
         }
 
         DocumentMetadata metadata = DocumentMetadata.builder()
@@ -58,27 +65,36 @@ public class HtmlDocumentReader implements DocumentReader {
                 .build();
     }
 
-    private void processNode(Element element, List<DocumentElement> elements, int lineNumber) {
-        for (Node child : element.childNodes()) {
+    private void processChildren(Element parent, List<DocumentElement> elements,
+                                 StringBuilder pendingText, int lineNumber) {
+        for (Node child : parent.childNodes()) {
+            if (child instanceof TextNode) {
+                pendingText.append(((TextNode) child).getWholeText());
+                continue;
+            }
             if (!(child instanceof Element)) {
-                if (child instanceof TextNode) {
-                    String text = ((TextNode) child).text().trim();
-                    if (!text.isEmpty()) {
-                        elements.add(TextElement.builder(text)
-                                .position(DocumentPosition.builder()
-                                        .lineNumber(lineNumber)
-                                        .build())
-                                .build());
-                    }
-                }
                 continue;
             }
 
-            Element el = (Element) child;
-            String tagName = el.tagName().toLowerCase();
+            Element element = (Element) child;
+            String tagName = element.normalName();
+
+            if (IGNORED_TAGS.contains(tagName)) {
+                continue;
+            }
+            if ("br".equals(tagName)) {
+                pendingText.append(' ');
+                continue;
+            }
+            if (!element.isBlock()) {
+                processChildren(element, elements, pendingText, lineNumber);
+                continue;
+            }
+
+            flushText(pendingText, elements, lineNumber);
 
             if (HEADING_TAGS.contains(tagName)) {
-                String text = el.text().trim();
+                String text = element.text().trim();
                 if (!text.isEmpty()) {
                     int level = Integer.parseInt(tagName.substring(1));
                     elements.add(HeadingElement.builder(level, text)
@@ -88,13 +104,13 @@ public class HtmlDocumentReader implements DocumentReader {
                             .build());
                 }
             } else if ("table".equals(tagName)) {
-                TableElement table = parseTable(el, lineNumber);
+                TableElement table = parseTable(element, lineNumber);
                 if (table != null) {
                     elements.add(table);
                 }
             } else if ("pre".equals(tagName)) {
-                Element codeEl = el.selectFirst("code");
-                String content = codeEl != null ? codeEl.text() : el.text();
+                Element codeEl = element.selectFirst("code");
+                String content = codeEl != null ? codeEl.wholeText() : element.wholeText();
                 if (content != null && !content.trim().isEmpty()) {
                     String language = null;
                     if (codeEl != null) {
@@ -112,18 +128,28 @@ public class HtmlDocumentReader implements DocumentReader {
                                     .build())
                             .build());
                 }
-            } else if ("p".equals(tagName) || "div".equals(tagName) || "span".equals(tagName)
-                    || "li".equals(tagName) || "td".equals(tagName) || "th".equals(tagName)) {
-                // Skip, handled by parent context
             } else {
-                // Recurse into other elements
-                processNode(el, elements, lineNumber);
+                processChildren(element, elements, pendingText, lineNumber);
             }
+
+            flushText(pendingText, elements, lineNumber);
+        }
+    }
+
+    private void flushText(StringBuilder pendingText, List<DocumentElement> elements, int lineNumber) {
+        String text = HTML_WHITESPACE.matcher(pendingText).replaceAll(" ").trim();
+        pendingText.setLength(0);
+        if (!text.isEmpty()) {
+            elements.add(TextElement.builder(text)
+                    .position(DocumentPosition.builder()
+                            .lineNumber(lineNumber)
+                            .build())
+                    .build());
         }
     }
 
     private TableElement parseTable(Element tableEl, int lineNumber) {
-        Elements rows = tableEl.select("tr");
+        Elements rows = tableEl.select("> tr, > thead > tr, > tbody > tr, > tfoot > tr");
         if (rows.isEmpty()) {
             return null;
         }
@@ -135,13 +161,17 @@ public class HtmlDocumentReader implements DocumentReader {
 
         boolean firstRow = true;
         for (Element row : rows) {
-            Elements cells = row.select("th, td");
+            Elements cells = row.select("> th, > td");
             List<String> cellTexts = new ArrayList<>();
+            boolean hasHeaderCell = false;
             for (Element cell : cells) {
                 cellTexts.add(cell.text().trim());
+                if ("th".equals(cell.normalName())) {
+                    hasHeaderCell = true;
+                }
             }
 
-            if (firstRow && !row.select("th").isEmpty()) {
+            if (firstRow && hasHeaderCell) {
                 builder.headers(cellTexts);
                 firstRow = false;
             } else {

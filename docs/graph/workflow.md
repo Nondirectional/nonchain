@@ -7,7 +7,7 @@ nonchain 的图工作流引擎（`com.non.chain.flow`）提供了一个轻量级
 核心设计理念：
 
 - **声明式构建**：通过 Builder 模式定义图结构，与执行逻辑解耦
-- **不可变状态**：每个节点处理状态后返回新状态，保证执行的可追溯性
+- **状态快照**：节点可以原地修改状态，也可以返回新状态。图会记录初始状态和每个节点完成后的快照。
 - **条件路由**：支持基于运行时状态的条件分支，实现动态流程控制
 - **完整追踪**：记录全部状态历史和节点执行路径，便于调试与审计
 
@@ -19,6 +19,7 @@ nonchain 的图工作流引擎（`com.non.chain.flow`）提供了一个轻量级
 
 ```java
 Graph graph = Graph.builder("my-workflow")
+        .maxSteps(100)
         .start("nodeA")
         .addNode(nodeA)
         .addNode(nodeB)
@@ -40,6 +41,18 @@ Graph graph = Graph.builder("my-workflow")
 
 状态是节点间传递数据的载体。它包含一个键值对数据存储（`Map<String, Object>`）和消息历史列表（`List<Message>`）。状态在节点之间流转，每个节点可以读取和修改状态。
 
+图事件、执行历史和 Trace 中的节点输入输出均在采集时复制状态数据。假设第一个节点向列表中加入 A，第二个节点再加入 B，第一个节点的结束事件和历史快照里仍然只有 A。
+
+- `new State(other)` 和 `State.data()` 会递归复制 `List`、`Set`、`Map` 的值和数组。同一份快照中共享的容器仍然共享。读取容器时请使用接口类型，快照不保证保留具体实现类。如果原数组无法容纳复制后的对象，快照会放宽数组元素类型，例如将 `Vector[]` 调整为 `List[]`。
+- `Map` 的键、消息和自定义业务对象仍按引用保留。请使用不可变对象，或在更新时替换整个对象。消息历史列表本身会复制。
+- `GraphResult.finalState()` 返回最后一个节点交回的状态，仍可修改。需要回看当时的数据时请读取 `GraphResult.history()`。
+
+### 执行步数上限
+
+每次 `run` 默认最多执行 1000 个节点，重复访问同一节点也计步。已有流程如果需要更多步骤，可在构建图时调用 `maxSteps(5000)` 调高上限。上限只约束节点次数，无法中断正在运行的节点。
+
+图恰好在最后一步返回 `Graph.END` 或没有后继节点时正常结束。如果还要继续，图会在启动下一节点前抛出 `IllegalStateException`，提示上限和待执行节点。事件依次为 `NODE_ERROR`、`GRAPH_ERROR`、`GRAPH_END`，`executedNodes` 只包含已执行的节点。
+
 ### GraphEvent（事件）
 
 图执行过程中触发的事件，用于监听和响应图的执行过程。通过 `Graph.Builder.onEvent(Consumer<GraphEvent>)` 设置回调。
@@ -55,7 +68,7 @@ Graph graph = Graph.builder("my-workflow")
 | `GRAPH_ERROR` | 图级别异常（NODE_ERROR 之后） | null | 异常消息 | null |
 | `GRAPH_END` | 图执行完成（while 循环后） | null | null | 已执行节点列表 |
 
-> **注意**：事件中的 `state` 是该时刻的状态快照（深拷贝），不会被后续执行修改。
+> 事件中的 `state` 遵循上面的快照复制规则，包括最后一次 `GRAPH_END` 事件。
 
 **错误处理**：当节点执行（`node.apply()`）或边路由（`edge.route()`）抛出异常时，事件序列为 `NODE_ERROR → GRAPH_ERROR → GRAPH_END`，随后异常仍会向上传播。`GRAPH_END` 始终会发出，保证执行生命周期完整。`executedNodes` 仅包含成功执行的节点。
 
@@ -73,6 +86,7 @@ Graph graph = Graph.builder("my-workflow")
 | `addNode(Node node)` | 添加处理节点 |
 | `addEdge(Edge edge)` | 添加边 |
 | `start(String nodeName)` | 设置起始节点 |
+| `maxSteps(int limit)` | 设置每次运行的最大步数，默认 1000，非正数会触发 `IllegalArgumentException` |
 | `build()` | 构建图（必须至少包含一个节点且指定起始节点） |
 | `run(State initialState)` | 执行图，返回 GraphResult |
 | `name()` | 获取图名称 |
@@ -103,7 +117,8 @@ Graph graph = Graph.builder("my-workflow")
 | 方法 | 说明 |
 |------|------|
 | `new State()` | 构造空状态 |
-| `new State(State other)` | 拷贝构造 |
+| `new State(State other)` | 按上述快照规则复制数据和消息列表 |
+| `data()` | 返回外层只读的数据快照 |
 | `put(String key, Object value)` | 存入数据，返回 this |
 | `get(String key)` | 获取数据，返回 `Optional<T>` |
 | `getOrDefault(String key, T defaultValue)` | 带默认值获取 |
@@ -118,7 +133,7 @@ Graph graph = Graph.builder("my-workflow")
 |------|------|
 | `type()` | 事件类型（GRAPH_START / NODE_START / NODE_END / NODE_ERROR / GRAPH_ERROR / GRAPH_END） |
 | `node()` | 节点名称（GRAPH_START/GRAPH_ERROR/GRAPH_END 时为 null） |
-| `state()` | 事件触发时的状态快照（深拷贝） |
+| `state()` | 事件触发时的状态快照 |
 | `error()` | 异常消息（仅 NODE_ERROR/GRAPH_ERROR 时有值，其余为 null） |
 | `executedNodes()` | 已执行节点列表（仅 GRAPH_END 时有值） |
 | `GraphEvent.of(Type, String, State)` | 创建通用事件 |

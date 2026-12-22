@@ -3,6 +3,8 @@ package com.non.chain.agent;
 import com.non.chain.ChatChunk;
 import com.non.chain.ChatResult;
 import com.non.chain.Message;
+import com.non.chain.callback.event.TokenUsage;
+import com.non.chain.memory.ChatMemory;
 import com.non.chain.provider.LLM;
 import com.non.chain.tool.ToolCall;
 import com.non.chain.tool.ToolRegistry;
@@ -29,20 +31,45 @@ public class AgentTraceTest {
     /** 可编程 mock LLM：按预设顺序返回结果（复用 SubAgentTest 风格，独立实例避免跨测试串扰）。 */
     static class MockLLM implements LLM {
         private final List<ChatResult> responses;
+        private long contextWindow = -1;
+        private int failureIndex = -1;
+        private RuntimeException failure;
         private int callIndex = 0;
         MockLLM(List<ChatResult> responses) { this.responses = responses; }
+
+        @Override public MockLLM contextWindow(long contextWindow) {
+            this.contextWindow = contextWindow;
+            return this;
+        }
+
+        MockLLM failAt(int callIndex, RuntimeException failure) {
+            this.failureIndex = callIndex;
+            this.failure = failure;
+            return this;
+        }
+
+        @Override public long contextWindow() {
+            return contextWindow;
+        }
+
+        private ChatResult nextResponse() {
+            if (callIndex == failureIndex) {
+                throw failure;
+            }
+            return responses.get(callIndex++);
+        }
 
         @Override public ChatResult chat(String s, String u, com.non.chain.OutputFormat f) { throw new UnsupportedOperationException(); }
         @Override public ChatResult chat(List<Message> m, com.non.chain.OutputFormat f) { throw new UnsupportedOperationException(); }
         @Override public ChatResult chat(String s, String u, List<com.non.chain.tool.Tool> t, com.non.chain.OutputFormat f) { throw new UnsupportedOperationException(); }
         @Override public ChatResult chat(List<Message> messages, List<com.non.chain.tool.Tool> tools, com.non.chain.OutputFormat f) {
-            return responses.get(callIndex++);
+            return nextResponse();
         }
         @Override public ChatResult streamChat(String s, String u, com.non.chain.OutputFormat f, java.util.function.Consumer<ChatChunk> c) { throw new UnsupportedOperationException(); }
         @Override public ChatResult streamChat(List<Message> m, com.non.chain.OutputFormat f, java.util.function.Consumer<ChatChunk> c) { throw new UnsupportedOperationException(); }
         @Override public ChatResult streamChat(String s, String u, List<com.non.chain.tool.Tool> t, com.non.chain.OutputFormat f, java.util.function.Consumer<ChatChunk> c) { throw new UnsupportedOperationException(); }
         @Override public ChatResult streamChat(List<Message> messages, List<com.non.chain.tool.Tool> tools, com.non.chain.OutputFormat f, java.util.function.Consumer<ChatChunk> callback) {
-            ChatResult response = responses.get(callIndex++);
+            ChatResult response = nextResponse();
             if (response.content() != null && !response.content().isEmpty()) {
                 callback.accept(new ChatChunk(response.content(), null, null, null));
             }
@@ -59,9 +86,51 @@ public class AgentTraceTest {
         }
     }
 
+    static class FailingChatMemory implements ChatMemory {
+        private final List<Message> messages = new ArrayList<>();
+        private final int failOnAdd;
+        private final RuntimeException failure;
+        private int addCalls = 0;
+
+        FailingChatMemory(int failOnAdd, RuntimeException failure) {
+            this.failOnAdd = failOnAdd;
+            this.failure = failure;
+        }
+
+        @Override public String conversationId() { return "trace-memory"; }
+
+        @Override public void add(Message message) {
+            addCalls++;
+            if (addCalls == failOnAdd) {
+                throw failure;
+            }
+            messages.add(message);
+        }
+
+        @Override public void addAll(List<Message> messages) { this.messages.addAll(messages); }
+        @Override public List<Message> messages() { return new ArrayList<>(messages); }
+        @Override public void clear() { messages.clear(); }
+    }
+
     private static ChatResult reply(String content) { return new ChatResult(content, null); }
     private static ChatResult toolCall(String callId, String toolName, String argsJson) {
         return new ChatResult("", null, Collections.singletonList(new ToolCall(callId, toolName, argsJson)));
+    }
+
+    private static AgentEvent.Complete completeEvent(List<AgentEvent> events) {
+        AgentEvent.Complete complete = (AgentEvent.Complete) events.stream()
+                .filter(event -> event instanceof AgentEvent.Complete)
+                .findFirst().orElse(null);
+        assertNotNull("应发出 Complete 事件", complete);
+        return complete;
+    }
+
+    private static Span agentRoot(Trace trace) {
+        Span root = trace.spans().stream()
+                .filter(span -> "agent_run".equals(span.type()) && span.parentSpanId() == null)
+                .findFirst().orElse(null);
+        assertNotNull("trace 应包含 agent_run 根 span", root);
+        return root;
     }
 
     @Test
@@ -126,18 +195,97 @@ public class AgentTraceTest {
     }
 
     @Test
+    public void contextWindowIsConsistentAcrossTraceStreamingAndUnknownWindow() {
+        assertContextWindowAcrossModes(8192L, true);
+        assertContextWindowAcrossModes(-1L, false);
+    }
+
+    private void assertContextWindowAcrossModes(long expectedWindow, boolean declared) {
+        for (boolean traceEnabled : new boolean[]{false, true}) {
+            for (boolean streaming : new boolean[]{false, true}) {
+                MockLLM llm = new MockLLM(Collections.singletonList(reply("窗口结果")));
+                if (declared) {
+                    llm.contextWindow(expectedWindow);
+                }
+                InMemoryTraceStore store = traceEnabled ? new InMemoryTraceStore() : null;
+                Agent.Builder builder = Agent.builder(llm, new ToolRegistry());
+                if (traceEnabled) {
+                    builder.trace(store);
+                }
+                Agent agent = builder.build();
+
+                List<AgentEvent> events = new ArrayList<>();
+                ChatResult result = streaming ? agent.run("窗口测试", events::add) : agent.run("窗口测试");
+
+                assertEquals(expectedWindow, result.contextWindow());
+                if (traceEnabled) {
+                    assertNotNull(result.runtimeId());
+                    assertEquals("ok", agentRoot(store.getTrace(result.runtimeId()).get()).status());
+                } else {
+                    assertNull(result.runtimeId());
+                }
+                if (streaming) {
+                    assertEquals(expectedWindow, completeEvent(events).result().contextWindow());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void contextWindowAndMetadataPreservedWhenLoopExhausts() {
+        for (boolean traceEnabled : new boolean[]{false, true}) {
+            for (boolean streaming : new boolean[]{false, true}) {
+                ToolCall toolCall = new ToolCall("call_1", "search", "{\"q\":\"x\"}");
+                TokenUsage usage = new TokenUsage(9, 3, 12);
+                ChatResult partial = new ChatResult("部分结果", null,
+                        Collections.singletonList(toolCall), usage);
+                MockLLM llm = new MockLLM(Arrays.asList(partial, partial)).contextWindow(8192L);
+                ToolRegistry registry = new ToolRegistry();
+                registry.register("search", "搜索").handle(args -> "搜索结果");
+                InMemoryTraceStore store = traceEnabled ? new InMemoryTraceStore() : null;
+                Agent.Builder builder = Agent.builder(llm, registry)
+                        .maxIterations(1)
+                        .graceTurns(1);
+                if (traceEnabled) {
+                    builder.trace(store);
+                }
+                Agent agent = builder.build();
+
+                List<AgentEvent> events = new ArrayList<>();
+                ChatResult result = streaming ? agent.run("触发耗尽", events::add) : agent.run("触发耗尽");
+
+                assertEquals(8192L, result.contextWindow());
+                assertEquals(1, result.toolCalls().size());
+                assertNotNull(result.tokenUsage());
+                assertEquals(12L, result.tokenUsage().totalTokens());
+                assertEquals(traceEnabled, result.runtimeId() != null);
+                if (traceEnabled) {
+                    assertEquals("ok", agentRoot(store.getTrace(result.runtimeId()).get()).status());
+                }
+                if (streaming) {
+                    ChatResult eventResult = completeEvent(events).result();
+                    assertEquals(result.contextWindow(), eventResult.contextWindow());
+                    assertEquals(1, eventResult.toolCalls().size());
+                    assertEquals(12L, eventResult.tokenUsage().totalTokens());
+                }
+            }
+        }
+    }
+
+    @Test
     public void errorPathAttachesMarkerSoRuntimeIdIsExtractable() {
         // LLM 抛异常 → 失败路径：原异常类型不变，runtimeId 通过 marker 可提取
         InMemoryTraceStore store = new InMemoryTraceStore();
+        RuntimeException expected = new RuntimeException("LLM 连接失败");
         LLM throwingLlm = new LLM() {
             @Override public ChatResult chat(String s, String u, com.non.chain.OutputFormat f) { throw new UnsupportedOperationException(); }
             @Override public ChatResult chat(List<Message> m, com.non.chain.OutputFormat f) { throw new UnsupportedOperationException(); }
             @Override public ChatResult chat(String s, String u, List<com.non.chain.tool.Tool> t, com.non.chain.OutputFormat f) { throw new UnsupportedOperationException(); }
-            @Override public ChatResult chat(List<Message> m, List<com.non.chain.tool.Tool> t, com.non.chain.OutputFormat f) { throw new RuntimeException("LLM 连接失败"); }
+            @Override public ChatResult chat(List<Message> m, List<com.non.chain.tool.Tool> t, com.non.chain.OutputFormat f) { throw expected; }
             @Override public ChatResult streamChat(String s, String u, com.non.chain.OutputFormat f, java.util.function.Consumer<ChatChunk> c) { throw new UnsupportedOperationException(); }
             @Override public ChatResult streamChat(List<Message> m, com.non.chain.OutputFormat f, java.util.function.Consumer<ChatChunk> c) { throw new UnsupportedOperationException(); }
             @Override public ChatResult streamChat(String s, String u, List<com.non.chain.tool.Tool> t, com.non.chain.OutputFormat f, java.util.function.Consumer<ChatChunk> c) { throw new UnsupportedOperationException(); }
-            @Override public ChatResult streamChat(List<Message> m, List<com.non.chain.tool.Tool> t, com.non.chain.OutputFormat f, java.util.function.Consumer<ChatChunk> c) { throw new RuntimeException("LLM 连接失败"); }
+            @Override public ChatResult streamChat(List<Message> m, List<com.non.chain.tool.Tool> t, com.non.chain.OutputFormat f, java.util.function.Consumer<ChatChunk> c) { throw expected; }
         };
         Agent agent = Agent.builder(throwingLlm, new ToolRegistry()).trace(store).build();
 
@@ -147,7 +295,7 @@ public class AgentTraceTest {
         } catch (RuntimeException e) {
             caught = e;
         }
-        assertNotNull(caught);
+        assertSame(expected, caught);
         // 原异常类型/消息不变（不包装）
         assertEquals("LLM 连接失败", caught.getMessage());
         // runtimeId 可从异常提取
@@ -157,10 +305,97 @@ public class AgentTraceTest {
         Optional<Trace> trace = store.getTrace(rid.get());
         assertTrue(trace.isPresent());
         assertTrue(trace.get().spans().stream().anyMatch(s -> "agent_run".equals(s.type())));
+        Span root = trace.get().spans().stream()
+                .filter(s -> "agent_run".equals(s.type())).findFirst().orElse(null);
+        assertNotNull(root);
+        assertEquals("error", root.status());
+        assertEquals("LLM 连接失败", root.error());
         Span errLlm = trace.get().spans().stream()
                 .filter(s -> "llm".equals(s.type())).findFirst().orElse(null);
         assertNotNull(errLlm);
         assertEquals("error", errLlm.status());
+    }
+
+    @Test
+    public void failedRunKeepsCompletedStepsAndOriginalException() {
+        for (boolean streaming : new boolean[]{false, true}) {
+            InMemoryTraceStore store = new InMemoryTraceStore();
+            RuntimeException expected = new RuntimeException("第二轮模型调用失败");
+            MockLLM llm = new MockLLM(Collections.singletonList(
+                    toolCall("c1", "search", "{\"q\":\"x\"}")))
+                    .failAt(1, expected);
+            ToolRegistry registry = new ToolRegistry();
+            registry.register("search", "搜索").handle(args -> "搜索结果");
+            Agent agent = Agent.builder(llm, registry).trace(store).build();
+
+            List<AgentEvent> events = new ArrayList<>();
+            RuntimeException caught = null;
+            try {
+                if (streaming) {
+                    agent.run("查询", events::add);
+                } else {
+                    agent.run("查询");
+                }
+            } catch (RuntimeException e) {
+                caught = e;
+            }
+
+            assertSame(expected, caught);
+            Optional<String> rid = TraceRuntimeIds.find(caught);
+            assertTrue(rid.isPresent());
+            Trace trace = store.getTrace(rid.get()).get();
+            Span root = agentRoot(trace);
+            assertEquals("error", root.status());
+            assertEquals("第二轮模型调用失败", root.error());
+            assertEquals(1, trace.spans().stream()
+                    .filter(s -> "tool".equals(s.type()) && "ok".equals(s.status())).count());
+            assertEquals(1, trace.spans().stream()
+                    .filter(s -> "llm".equals(s.type()) && "ok".equals(s.status())).count());
+            assertEquals(1, trace.spans().stream()
+                    .filter(s -> "llm".equals(s.type()) && "error".equals(s.status())).count());
+            if (streaming) {
+                assertFalse(events.stream().anyMatch(e -> e instanceof AgentEvent.Complete));
+            }
+        }
+    }
+
+    @Test
+    public void memorySaveFailureMarksRootSpanAndPreservesRuntimeId() {
+        for (boolean streaming : new boolean[]{false, true}) {
+            InMemoryTraceStore store = new InMemoryTraceStore();
+            RuntimeException expected = new RuntimeException("保存助手回复失败");
+            FailingChatMemory memory = new FailingChatMemory(2, expected);
+            MockLLM llm = new MockLLM(Collections.singletonList(reply("最终回答")));
+            Agent agent = Agent.builder(llm, new ToolRegistry())
+                    .memory(memory)
+                    .trace(store)
+                    .build();
+
+            List<AgentEvent> events = new ArrayList<>();
+            RuntimeException caught = null;
+            try {
+                if (streaming) {
+                    agent.run("查询", events::add);
+                } else {
+                    agent.run("查询");
+                }
+            } catch (RuntimeException e) {
+                caught = e;
+            }
+
+            assertSame(expected, caught);
+            Optional<String> rid = TraceRuntimeIds.find(caught);
+            assertTrue(rid.isPresent());
+            Trace trace = store.getTrace(rid.get()).get();
+            Span root = agentRoot(trace);
+            assertEquals("error", root.status());
+            assertEquals("保存助手回复失败", root.error());
+            assertEquals(1, trace.spans().stream()
+                    .filter(s -> "llm".equals(s.type()) && "ok".equals(s.status())).count());
+            if (streaming) {
+                assertNotNull(completeEvent(events));
+            }
+        }
     }
 
     @Test

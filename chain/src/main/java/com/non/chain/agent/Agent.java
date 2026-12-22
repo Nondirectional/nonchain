@@ -47,6 +47,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Agent：LLM + 工具循环
@@ -161,87 +162,68 @@ public class Agent {
      * </ol>
      */
     public ChatResult run(String query) {
-        if (memory != null) {
-            memory.add(Message.user(query));
-            List<Message> messages = new ArrayList<>();
-            if (systemPrompt != null && !systemPrompt.isBlank()) {
-                messages.add(Message.system(systemPrompt));
-            }
-            List<Message> history = memory.messages();
-            int historyEnd = messages.size() + history.size();
-            messages.addAll(history);
-            ChatResult result = runWithLoop(messages);
-            // 同步新消息（assistant + tool results）到 memory
-            for (int i = historyEnd; i < messages.size(); i++) {
-                memory.add(messages.get(i));
-            }
-            return result;
-        }
-        List<Message> messages = new ArrayList<>();
-        if (systemPrompt != null && !systemPrompt.isBlank()) {
-            messages.add(Message.system(systemPrompt));
-        }
-        messages.add(Message.user(query));
-        return runWithLoop(messages);
+        return runWithTrace(() -> runQuery(query, null));
     }
 
     /**
      * 多轮对话入口
      */
     public ChatResult run(List<Message> messages) {
-        return runWithLoop(new ArrayList<>(messages));
+        List<Message> messageCopy = new ArrayList<>(messages);
+        return runWithTrace(() -> doRunWithLoop(messageCopy, null));
     }
 
     /**
      * 流式查询入口
      */
     public ChatResult run(String query, Consumer<AgentEvent> eventConsumer) {
-        if (memory != null) {
-            memory.add(Message.user(query));
-            List<Message> messages = new ArrayList<>();
-            if (systemPrompt != null && !systemPrompt.isBlank()) {
-                messages.add(Message.system(systemPrompt));
-            }
-            List<Message> history = memory.messages();
-            int historyEnd = messages.size() + history.size();
-            messages.addAll(history);
-            ChatResult result = runWithLoop(messages, eventConsumer);
-            for (int i = historyEnd; i < messages.size(); i++) {
-                memory.add(messages.get(i));
-            }
-            return result;
-        }
-        List<Message> messages = new ArrayList<>();
-        if (systemPrompt != null && !systemPrompt.isBlank()) {
-            messages.add(Message.system(systemPrompt));
-        }
-        messages.add(Message.user(query));
-        return runWithLoop(messages, eventConsumer);
+        return runWithTrace(() -> runQuery(query, eventConsumer));
     }
 
     /**
      * 流式多轮对话入口
      */
     public ChatResult run(List<Message> messages, Consumer<AgentEvent> eventConsumer) {
-        return runWithLoop(new ArrayList<>(messages), eventConsumer);
+        List<Message> messageCopy = new ArrayList<>(messages);
+        return runWithTrace(() -> doRunWithLoop(messageCopy, eventConsumer));
     }
 
-    private ChatResult runWithLoop(List<Message> messages) {
-        return runWithLoop(messages, null);
+    private ChatResult runQuery(String query, Consumer<AgentEvent> eventConsumer) {
+        List<Message> messages = new ArrayList<>();
+        if (memory == null) {
+            if (systemPrompt != null && !systemPrompt.isBlank()) {
+                messages.add(Message.system(systemPrompt));
+            }
+            messages.add(Message.user(query));
+            return doRunWithLoop(messages, eventConsumer);
+        }
+        memory.add(Message.user(query));
+        if (systemPrompt != null && !systemPrompt.isBlank()) {
+            messages.add(Message.system(systemPrompt));
+        }
+        List<Message> history = memory.messages();
+        int historyEnd = messages.size() + history.size();
+        messages.addAll(history);
+        ChatResult result = doRunWithLoop(messages, eventConsumer);
+        // 同步新消息（assistant + tool results）到 memory
+        for (int i = historyEnd; i < messages.size(); i++) {
+            memory.add(messages.get(i));
+        }
+        return result;
     }
 
-    private ChatResult runWithLoop(List<Message> messages, Consumer<AgentEvent> eventConsumer) {
+    private ChatResult runWithTrace(Supplier<ChatResult> execution) {
         String traceId = ChainTrace.generate();
         ChainTrace.set(traceId);
         if (tracer == null) {
             // 未启用录制：保持现状（零开销零行为变化）
             try {
-                return doRunWithLoop(messages, eventConsumer);
+                return execution.get();
             } finally {
                 ChainTrace.clear();
             }
         }
-        // 启用录制：用 agent_run 根 span 包住整个循环。
+        // 启用录制：用 agent_run 根 span 包住完整执行（含记忆读写与循环）。
         // parentSpanContext 非空（SubAgent 下钻）→ startChild（不切新根，挂到父委派 tool span 下）；
         // 为空（顶层执行）→ startSpan 新根。
         Tracer.ScopedSpan rootSpan = parentSpanContext != null
@@ -251,15 +233,12 @@ public class Agent {
             rootSpan.putAttribute(SpanAttributes.SYSTEM_PROMPT, systemPrompt);
             rootSpan.putAttribute(SpanAttributes.MAX_ITERATIONS, maxIterations);
             try {
-                ChatResult result = doRunWithLoop(messages, eventConsumer);
-                // 成功路径：回填 runtimeId + contextWindow（失败路径在 catch 里 attach marker）
-                return result.withRuntimeId(rootSpan.runtimeId())
-                        .withContextWindow(llm.contextWindow());
-            } catch (RuntimeException | Error e) {
-                // 失败路径：保留原异常类型/栈/语义不变，仅附加 suppressed trace marker
-                TraceRuntimeIds.attach(e, rootSpan.runtimeId());
-                throw e;
-            } catch (Exception e) {
+                ChatResult result = execution.get();
+                // 成功路径：回填 runtimeId（contextWindow 已在循环完成点统一回填）
+                return result.withRuntimeId(rootSpan.runtimeId());
+            } catch (Exception | Error e) {
+                // 失败路径：先标记运行 span，再保留原异常类型/栈/语义并附加 trace marker
+                rootSpan.markError(e);
                 TraceRuntimeIds.attach(e, rootSpan.runtimeId());
                 throw e;
             }
@@ -267,6 +246,14 @@ public class Agent {
             rootSpan.close();
             ChainTrace.clear();
         }
+    }
+
+    private ChatResult completeResult(ChatResult result, Consumer<AgentEvent> eventConsumer) {
+        ChatResult completedResult = result.withContextWindow(llm.contextWindow());
+        if (eventConsumer != null) {
+            eventConsumer.accept(new AgentEvent.Complete(completedResult));
+        }
+        return completedResult;
     }
 
     private ChatResult doRunWithLoop(List<Message> messages, Consumer<AgentEvent> eventConsumer) {
@@ -367,10 +354,7 @@ public class Agent {
                             continue;
                         }
                         // 真正 Complete:无遗留后台
-                        if (eventConsumer != null) {
-                            eventConsumer.accept(new AgentEvent.Complete(result));
-                        }
-                        return result;
+                        return completeResult(result, eventConsumer);
                     }
 
                     List<ToolCall> toolCalls = result.toolCalls();
@@ -478,13 +462,11 @@ public class Agent {
             }
             finalStatus = SubAgentStatus.ABORTED;
             if (lastResult != null) {
-                if (eventConsumer != null) {
-                    eventConsumer.accept(new AgentEvent.Complete(lastResult));
-                }
-                return lastResult;
+                return completeResult(lastResult, eventConsumer);
             }
             // 兜底
-            return new ChatResult("(已达最大轮数,无输出)", null, null, null, null);
+            return new ChatResult("(已达最大轮数,无输出)", null, null, null, null)
+                    .withContextWindow(llm.contextWindow());
         } finally {
             // D2:run() 结束清理后台任务
             bgManager.close();

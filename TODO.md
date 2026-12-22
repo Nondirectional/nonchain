@@ -1,15 +1,6 @@
 # Nonchain TODO
 
-基于 [0.11.1](CHANGELOG.md) 整理。优先修复影响首次使用和运行结果的问题，再补齐常用开发能力。低优先级列出可选方向，按实际需求选做。
-
-## 高优先级 · 修复现有行为
-
-- [ ] **修复首次对话示例。** [README](README.md#首次对话) 和[快速开始](docs/overview/getting-started.md) 都调用了不存在的 `getContent()`。改用 [`ChatResult.content()`](chain/src/main/java/com/non/chain/ChatResult.java)，在快速开始中补齐 `LLM` 导入，确保两个示例在 Java 11 下都能编译。
-- [ ] **避免解析文档时丢失正文。** [HTML 解析器](chain-document/src/main/java/com/non/chain/document/html/HtmlDocumentReader.java) 会跳过 `<p>` 和 `<div>` 内的文本，[Markdown 解析器](chain-document/src/main/java/com/non/chain/document/markdown/MarkdownDocumentReader.java) 会漏掉列表和引用。用混合样本验证解析结果按原顺序保留每段正文，且没有重复。
-- [ ] **统一 Agent 返回的上下文窗口。** [Agent](chain/src/main/java/com/non/chain/agent/Agent.java) 只在开启 Trace 时回填 `contextWindow`。模型声明窗口为 8192 时，无论是否开启 Trace，同步和流式调用都应返回 8192。未声明时应返回 `-1`。
-- [ ] **修正失败链路的状态。** Agent 和 [Graph](chain/src/main/java/com/non/chain/flow/Graph.java) 抛出异常时，根 span 仍可能被[记录为成功](chain/src/main/java/com/non/chain/trace/Tracer.java)。模拟模型调用失败、节点抛错，确认对应的 `agent_run` 或 `graph_run` 为 `error`，并能从原异常取回 `runtimeId`。
-- [ ] **明确工作流快照的复制范围。** [工作流文档](docs/graph/workflow.md) 承诺深拷贝，但 [State](chain/src/main/java/com/non/chain/flow/State.java) 只复制外层容器。用后续节点修改嵌套列表的用例验证事件与历史记录的值，让文档、实现和测试对可变对象的处理一致。
-- [ ] **限制图工作流的循环步数。** 当前路由可以反复指向同一节点，执行历史会持续增长。支持配置步数上限，用自循环验证超限后停止并报告所在节点，用正常退出的循环验证不会提前终止。
+基于 [0.11.1](CHANGELOG.md) 整理。高优先级的六项修复见下方已完成清单。接下来优先补齐常用开发能力和测试，低优先级扩展按实际需求选做。
 
 ## 中优先级 · 补齐常用能力和测试
 
@@ -47,6 +38,17 @@
 - [ ] **从 URL 加载网页。** 复用 HTML 解析器生成 `ParsedDocument`，保留来源 URL，覆盖超时、重定向和响应过大的情况。
 
 ## 已完成
+
+### 高优先级修复
+
+- [x] **首次对话示例**已补齐导入并使用 `ChatResult.content()`。[README](README.md#首次对话) 和[快速开始](docs/overview/getting-started.md) 的示例均可用 Java 11 编译。
+- [x] **文档解析**按顺序保留 HTML 段落、嵌套容器与 Markdown 列表、引用中的正文，避免重复输出。见[解析器说明](docs/document/readers.md)。
+- [x] **Agent 上下文窗口**在同步、流式和 Trace 开关组合下保持一致，未声明时返回 `-1`。见 [ChatResult](docs/llm/message.md)。
+- [x] **失败链路**会把 `agent_run` 或 `graph_run` 标记为 `error`，保留原异常，并支持通过 `TraceRuntimeIds.find(e)` 提取运行 ID。
+- [x] **工作流快照**隔离嵌套列表、集合、映射值和数组，适用于事件、历史和节点 Trace。自定义业务对象仍按引用保留。见[快照说明](docs/graph/workflow.md#state状态)。
+- [x] **图执行步数**默认上限为 1000，可通过 `Graph.Builder.maxSteps(int)` 调整。超限时在启动下一节点前停止并报告节点名。见[执行步数上限](docs/graph/workflow.md#执行步数上限)。
+
+### 既有能力
 
 - [x] 多模型接入与流式输出，支持 DashScope、vLLM 和其他 OpenAI 兼容端点。
 - [x] 对话记忆支持消息数窗口和 Token 窗口，可使用内存、MySQL 或 PostgreSQL 存储。

@@ -97,22 +97,18 @@ export DASHSCOPE_API_KEY=your-api-key-here
 
 ## 第一个 LLM 对话
 
-以下是一个最简单的 LLM 对话示例：
+将以下内容保存为 `QuickStart.java`。示例会从环境变量 `DASHSCOPE_API_KEY` 读取密钥。
 
 ```java
-import com.non.chain.provider.DashscopeLLM;
 import com.non.chain.ChatResult;
+import com.non.chain.provider.DashscopeLLM;
+import com.non.chain.provider.LLM;
 
 public class QuickStart {
     public static void main(String[] args) {
-        // 创建 LLM 实例，指定 API Key 和模型名称
-        LLM llm = new DashscopeLLM("your-api-key", "qwen-plus");
-
-        // 发送对话请求
+        LLM llm = new DashscopeLLM("qwen-plus");
         ChatResult result = llm.chat("你是一个助手", "你好");
-
-        // 输出回复内容
-        System.out.println(result.getContent());
+        System.out.println(result.content());
     }
 }
 ```

@@ -269,4 +269,140 @@ public class GraphTest {
         assertEquals(GraphEvent.Type.GRAPH_END, events.get(5).type());
         assertEquals(List.of("a"), events.get(5).executedNodes());
     }
+
+    @Test
+    public void shouldRejectNonPositiveMaxSteps() {
+        try {
+            Graph.builder("zero-max-steps").maxSteps(0);
+            fail("maxSteps=0 应被拒绝");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage().contains("maxSteps"));
+            assertTrue(e.getMessage().contains("0"));
+        }
+
+        try {
+            Graph.builder("negative-max-steps").maxSteps(-3);
+            fail("maxSteps 为负数应被拒绝");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage().contains("maxSteps"));
+            assertTrue(e.getMessage().contains("-3"));
+        }
+    }
+
+    @Test
+    public void shouldStopSelfLoopAtMaxStepsAndEmitErrorSequence() {
+        List<GraphEvent> events = new ArrayList<>();
+        List<Integer> executions = new ArrayList<>();
+        Graph graph = Graph.builder("bounded-loop")
+                .start("loop")
+                .addNode(new Node("loop", state -> {
+                    int count = state.getOrDefault("count", 0) + 1;
+                    executions.add(count);
+                    return state.put("count", count);
+                }))
+                .addEdge(Edge.of("loop", "loop"))
+                .maxSteps(2)
+                .onEvent(events::add)
+                .build();
+
+        IllegalStateException caught = null;
+        try {
+            graph.run(new State());
+            fail("自循环超过上限应抛异常");
+        } catch (IllegalStateException e) {
+            caught = e;
+        }
+
+        assertNotNull(caught);
+        assertTrue(caught.getMessage().contains("2"));
+        assertTrue(caught.getMessage().contains("loop"));
+        assertEquals(List.of(1, 2), executions);
+        assertEquals(8, events.size());
+
+        assertEquals(GraphEvent.Type.GRAPH_START, events.get(0).type());
+        assertEquals(GraphEvent.Type.NODE_START, events.get(1).type());
+        assertEquals("loop", events.get(1).node());
+        assertEquals(GraphEvent.Type.NODE_END, events.get(2).type());
+        assertEquals(GraphEvent.Type.NODE_START, events.get(3).type());
+        assertEquals(GraphEvent.Type.NODE_END, events.get(4).type());
+        assertEquals(GraphEvent.Type.NODE_ERROR, events.get(5).type());
+        assertEquals("loop", events.get(5).node());
+        assertEquals(caught.getMessage(), events.get(5).error());
+        assertEquals(GraphEvent.Type.GRAPH_ERROR, events.get(6).type());
+        assertEquals(caught.getMessage(), events.get(6).error());
+        assertEquals(GraphEvent.Type.GRAPH_END, events.get(7).type());
+        assertEquals(List.of("loop", "loop"), events.get(7).executedNodes());
+        assertEquals(Integer.valueOf(2), events.get(7).state().<Integer>get("count").orElseThrow());
+    }
+
+    @Test
+    public void shouldCompleteLoopAtExactMaxStepsAndResetPerRun() {
+        List<GraphEvent> events = new ArrayList<>();
+        Graph graph = Graph.builder("exact-loop")
+                .start("loop")
+                .addNode(new Node("loop", state -> {
+                    int count = state.getOrDefault("count", 0) + 1;
+                    return state.put("count", count);
+                }))
+                .addEdge(Edge.conditional("loop", state ->
+                        state.getOrDefault("count", 0) < 3 ? "loop" : Graph.END))
+                .maxSteps(3)
+                .onEvent(events::add)
+                .build();
+
+        GraphResult first = graph.run(new State());
+        assertEquals(List.of("loop", "loop", "loop"), first.executedNodes());
+        assertEquals(Integer.valueOf(3), first.finalState().<Integer>get("count").orElseThrow());
+        assertEquals(8, events.size());
+        assertEquals(GraphEvent.Type.GRAPH_END, events.get(7).type());
+        assertFalse(events.stream().anyMatch(event ->
+                event.type() == GraphEvent.Type.NODE_ERROR || event.type() == GraphEvent.Type.GRAPH_ERROR));
+
+        events.clear();
+        GraphResult second = graph.run(new State());
+        assertEquals(List.of("loop", "loop", "loop"), second.executedNodes());
+        assertEquals(Integer.valueOf(3), second.finalState().<Integer>get("count").orElseThrow());
+        assertEquals(8, events.size());
+        assertEquals(GraphEvent.Type.GRAPH_END, events.get(7).type());
+    }
+
+    @Test
+    public void shouldReportPendingNodeWhenLimitReached() {
+        List<GraphEvent> events = new ArrayList<>();
+        List<String> executed = new ArrayList<>();
+        Graph graph = Graph.builder("pending-node-limit")
+                .start("a")
+                .addNode(new Node("a", state -> {
+                    executed.add("a");
+                    return state.put("a", true);
+                }))
+                .addNode(new Node("b", state -> {
+                    executed.add("b");
+                    return state.put("b", true);
+                }))
+                .addEdge(Edge.of("a", "b"))
+                .addEdge(Edge.of("b", Graph.END))
+                .maxSteps(1)
+                .onEvent(events::add)
+                .build();
+
+        IllegalStateException caught = null;
+        try {
+            graph.run(new State());
+            fail("执行下一步前应触发步数上限");
+        } catch (IllegalStateException e) {
+            caught = e;
+        }
+
+        assertNotNull(caught);
+        assertTrue(caught.getMessage().contains("1"));
+        assertTrue(caught.getMessage().contains("b"));
+        assertEquals(List.of("a"), executed);
+        assertEquals(6, events.size());
+        assertEquals(GraphEvent.Type.NODE_ERROR, events.get(3).type());
+        assertEquals("b", events.get(3).node());
+        assertEquals(GraphEvent.Type.GRAPH_ERROR, events.get(4).type());
+        assertEquals(GraphEvent.Type.GRAPH_END, events.get(5).type());
+        assertEquals(List.of("a"), events.get(5).executedNodes());
+    }
 }
