@@ -41,3 +41,39 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 2: 修复六项高优先级问题
+<!-- nonllis:session 2 -->
+
+**Date**: 2026-12-22
+**Task**: 12-22-fix-six-priorities
+**Branch**: `main`
+
+### Summary
+
+修复两个入门示例、HTML 和 Markdown 正文提取、Agent 上下文窗口、失败运行状态、图快照和步数限制，更新文档及 TODO。
+
+### Decisions
+
+- 图默认最多执行 1000 步，可调高。快照复制常用容器与数组，保留共享引用和环，业务对象按引用传递。记录在 .nonllis/spec/execution.md。
+- 首轮独立评审未通过，补修并复验 Agent 记忆失败、HTML 嵌套表格重复及容器数组类型冲突。独立复审通过，另按建议缓存共享数组的类型预判，增量复审通过。
+- 分工为正文解析、Agent 与图执行三个实现线程，主线程负责快照、示例、文档和集成验收。未触碰 .openidea/.gitignore。
+- dispatch: worker=3(~12m,~13m,~7m) reviewer=3(~90s,~60s,~20s)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b118988` | fix: 修复首次对话示例、文档正文提取及 Agent 和工作流执行问题 |
+
+### Testing
+
+- [OK] JDK 11 与 21 分别运行 mvn -B -ntp clean verify。每轮 564 项，零失败、零错误、零跳过。
+- [OK] javac 11 --release 11 编译两处 QuickStart，运行 README 工作流示例。默认 1000 步拦截、显式 1001 步正常结束。未访问真实模型。
+- [OK] 复验段落、列表、引用、链接内块和多维数组。30 层共享子数组及循环用例通过。
+- [OK] git diff --check、变更文档本地链接和 TODO 检查通过，保留 21 项中低优先级待办。
+
+### Status
+
+[OK] **Completed**
