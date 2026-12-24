@@ -77,3 +77,19 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 3: 发布 0.11.2 版本
+<!-- nonllis:session 3 -->
+
+- **Date**: 2026-12-24 · **Task**: 12-24-release-0-11-2 · **Branch**: `main`
+- 摘要　发布 nonchain 0.11.2：版本号与文档引用升至 0.11.2，CHANGELOG 记录 0.11.1 后六项修复，发布提交 defcbde 与附注标签 v0.11.2 推送至 origin，并经 GPG 签名部署发布至 Maven Central。
+- 提交　`d0f0450fa7ce36ec191350d7f713e13a0e98c328` chore(task): 记录 12-24-release-0-11-2 发布与验收结果
+- 验证　mvn -B -ntp clean verify (JDK 21.0.12.1): BUILD SUCCESS - 通过（564 tests / 0 failures / 0 errors / 0 skipped）
+- 验证　mvn -B -ntp clean verify (JDK 11.0.32): BUILD SUCCESS - 通过（564 tests / 0 failures / 0 errors / 0 skipped）
+- 验证　git diff --check: 无空白错误 - 通过
+- 验证　git ls-remote origin: refs/heads/main 与 refs/tags/v0.11.2^{} 均指向 defcbde74e45d4c06cf55de1c058276ab4d99cc2 - 通过
+- 验证　mvn -B -ntp deploy -Prelease -DskipTests: BUILD SUCCESS - 通过（GPG 签名 key 2FEEAD2CC667CD69）
+- 验证　Central Portal deployment 6671aafa-50eb-474b-bd85-ff35f8c1c650 状态 PUBLISHED - 通过
+- 验证　repo1.maven.org chain maven-metadata.xml latest/release=0.11.2，6 个模块 pom/jar/sources/javadoc 与 chain jar.asc 均 HTTP 200 - 通过
+- 复核　independent review (acp reviewer runId del_129jef_lhlr (/tmp/acp-delegate/del_129jef_lhlr.out)): 独立只读评审结论：通过（passed）。核实范围：发布提交 defcbde 的 20 个文件（版本号、CHANGELOG、文档引用）与 v0.11.2 标签、推送及 Central 可见性。根 pom 与 6 个子模块版本均为 0.11.2，模块间依赖统一 ${project.version}；CHANGELOG 六条与 b118988 修复及已完成清单逐项对应；23 处文档版本引用同步、无旧版本残留；附注标签 v0.11.2 与远端 main 指向 defcbde；发布提交无 Java 与契约改动，diff --check 干净；JDK 11 与 21 各 564 项测试通过；Central metadata latest/release 为 0.11.2，6 个模块 pom/jar/sources/javadoc 均返回 200，asc 签名 keyid 2FEEAD2CC667CD69。
