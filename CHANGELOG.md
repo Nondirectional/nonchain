@@ -4,6 +4,17 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.11.2] - 2026-12-24
+
+### 修复
+
+- **首次对话示例**：README 与快速开始中的示例补齐导入并改用 `ChatResult.content()`，可在 Java 11 下直接编译。
+- **HTML 与 Markdown 正文提取**：按文档顺序保留 HTML 段落、嵌套容器与 Markdown 列表、引用中的正文，嵌套表格不再重复输出。见 `docs/document/readers.md`。
+- **Agent 上下文窗口**：同步、流式与 Trace 开关组合下 `ChatResult.contextWindow()` 保持一致，模型未声明时返回 `-1`。见 `docs/llm/message.md`。
+- **失败链路状态**：`agent_run` / `graph_run` 失败时标记为 `error` 并保留原异常，可用 `TraceRuntimeIds.find(throwable)` 提取运行 ID。
+- **工作流快照**：`State` 快照复制嵌套列表、集合、映射值和数组，事件、历史和节点 Trace 不再共享可变状态；自定义业务对象仍按引用传递。见 `docs/graph/workflow.md`。
+- **图执行步数上限**：默认最多执行 1000 步，可通过 `Graph.Builder.maxSteps(int)` 调整；超限时在启动下一节点前停止并报告节点名。见 `docs/graph/workflow.md`。
+
 ## [0.11.1] - 2026-08-17
 
 ### 新增

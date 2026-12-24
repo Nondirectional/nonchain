@@ -62,7 +62,7 @@ mvn install -pl chain-document -am  # 仅构建文档处理模块
 <dependency>
     <groupId>io.github.nondirectional</groupId>
     <artifactId>chain</artifactId>
-    <version>0.11.1</version>
+    <version>0.11.2</version>
 </dependency>
 ```
 
@@ -81,7 +81,7 @@ mvn install -pl chain-document -am  # 仅构建文档处理模块
 <dependency>
     <groupId>io.github.nondirectional</groupId>
     <artifactId>chain-document</artifactId>
-    <version>0.11.1</version>
+    <version>0.11.2</version>
 </dependency>
 ```
 
@@ -132,7 +132,7 @@ mvn install -pl chain-document -am  # 仅构建文档处理模块
 <dependency>
     <groupId>io.github.nondirectional</groupId>
     <artifactId>chain-elasticsearch</artifactId>
-    <version>0.11.1</version>
+    <version>0.11.2</version>
 </dependency>
 ```
 
@@ -155,14 +155,14 @@ mvn install -pl chain-document -am  # 仅构建文档处理模块
     <dependency>
         <groupId>io.github.nondirectional</groupId>
         <artifactId>chain</artifactId>
-        <version>0.11.1</version>
+        <version>0.11.2</version>
     </dependency>
 
     <!-- 文档处理模块 -->
     <dependency>
         <groupId>io.github.nondirectional</groupId>
         <artifactId>chain-document</artifactId>
-        <version>0.11.1</version>
+        <version>0.11.2</version>
     </dependency>
 
     <!-- 文档解析 optional 依赖 -->
@@ -196,7 +196,7 @@ mvn install -pl chain-document -am  # 仅构建文档处理模块
     <dependency>
         <groupId>io.github.nondirectional</groupId>
         <artifactId>chain-elasticsearch</artifactId>
-        <version>0.11.1</version>
+        <version>0.11.2</version>
     </dependency>
 </dependencies>
 ```

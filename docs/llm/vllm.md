@@ -25,7 +25,7 @@ vLLM 兼容 OpenAI Chat Completions API，`OpenAICompatibleLLM` 可以完成基�
 <dependency>
     <groupId>io.github.nondirectional</groupId>
     <artifactId>chain</artifactId>
-    <version>0.11.1</version>
+    <version>0.11.2</version>
 </dependency>
 ```
 

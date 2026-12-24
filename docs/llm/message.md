@@ -259,7 +259,7 @@ LLM llm = new OpenAICompatibleLLM("http://localhost:8000/v1", "model-name")
 <dependency>
     <groupId>io.github.nondirectional</groupId>
     <artifactId>chain</artifactId>
-    <version>0.11.1</version>
+    <version>0.11.2</version>
 </dependency>
 ```
 
