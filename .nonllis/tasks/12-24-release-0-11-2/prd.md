@@ -23,15 +23,16 @@
 
 ## Acceptance Criteria
 
-- [ ] `grep -rn "0\.11\.1" --include=pom.xml --include="*.md" --exclude-dir=target .` 只剩 `CHANGELOG.md` 的历史条目。
-- [ ] `CHANGELOG.md` 新增 0.11.2 段落，条目与 `TODO.md` 已完成清单里的六项修复一一对应。
-- [ ] `mvn -B -ntp clean verify` 全量通过（至少 JDK 21；能跑 JDK 11 时一并跑）。
-- [ ] `git tag -n1 v0.11.2` 存在且为附注标签，指向发布提交。
-- [ ] `git ls-remote origin` 显示 `refs/heads/main` 与 `refs/tags/v0.11.2` 已更新，且 `v0.11.2^{}` 指向发布提交。
-- [ ] Maven Central：`mvn deploy -Prelease` 成功提交 bundle，Central Portal 中 `io.github.nondirectional:chain:0.11.2` 可见（受 GPG 私钥 `C667CD69` 缺失阻塞时如实报告）。
+- [x] `grep -rn "0\.11\.1" --include=pom.xml --include="*.md" --exclude-dir=target .` 只剩 `CHANGELOG.md` 的历史条目。
+- [x] `CHANGELOG.md` 新增 0.11.2 段落，条目与 `TODO.md` 已完成清单里的六项修复一一对应。
+- [x] `mvn -B -ntp clean verify` 全量通过（至少 JDK 21；能跑 JDK 11 时一并跑）。JDK 21 与 JDK 11 各 564 项，0 失败 / 0 错误 / 0 跳过。
+- [x] `git tag -n1 v0.11.2` 存在且为附注标签，指向发布提交。
+- [x] `git ls-remote origin` 显示 `refs/heads/main` 与 `refs/tags/v0.11.2` 已更新，且 `v0.11.2^{}` 指向发布提交。
+- [x] Maven Central：`mvn deploy -Prelease` 成功提交 bundle，Central Portal 中 `io.github.nondirectional:chain:0.11.2` 可见（受 GPG 私钥 `C667CD69` 缺失阻塞时如实报告）。
 
 ## Decisions
 
 - 只做仓库侧发布（版本号、日志、文档、tag、推送），不做 Maven Central 部署：签名密钥在本机缺失，且部署到 Central 需要用户另行确认。
 - 用户确认后改为包含 Maven Central 发布；GPG 私钥 `C667CD69` 在本机缺失，需先解决签名问题。
 - `TODO.md` 的 `0.11.1` 引用不改，保留「基于某版本整理」的历史含义。
+- 发布结果：提交 `defcbde74e45d4c06cf55de1c058276ab4d99cc2`（`chore: release 0.11.2`），附注标签 `v0.11.2` 已推至 origin。Central 部署 ID `6671aafa-50eb-474b-bd85-ff35f8c1c650`，状态 `PUBLISHED`；`repo1.maven.org/.../chain/maven-metadata.xml` 最新版本为 `0.11.2`，7 个 artifact 的 pom / jar / sources / javadoc / `.asc` 可访问。
