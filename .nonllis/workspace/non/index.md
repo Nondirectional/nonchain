@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 25
+- **Total Sessions**: 26
 - **Last Active**: 2026-12-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~470 | Active |
+| `journal-1.md` | ~487 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 26 | 2026-12-26 | P4-04 分离真实交互与每轮上下文，动态资料每次运行只读一次 | `94830a5aedf8ecfedce898897dacb2d27cc051db` | `main` |
 | 25 | 2026-12-26 | P4-03 保留外部工具操作状态与幂等标识 | `8bd3e06bfbf3fe78f016c9734cdaab2d785b5fbc` | `main` |
 | 24 | 2026-12-26 | P4-02 以版本保护批量提交会话并验证持久化格式 | `8b374bb8a2ebb5b6f3a59a28551a0718954ca785` | `main` |
 | 23 | 2026-12-26 | P4-01 按会话完整归属加载与隔离历史 | `2ec5dcd2ff029d1e6cffc548d2962d5e83b3428a` | `main` |
