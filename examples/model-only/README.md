@@ -20,4 +20,4 @@ mvn clean verify
 mvn dependency:tree -Dscope=runtime
 ```
 
-应用只有一条仓库内依赖链，`model-only → nonchain-model → nonchain-core`。Maven Enforcer 会检查传递依赖，若引入 Agent、模型适配器或厂商 SDK，构建会在运行示例之前停止。BOM 只管理版本，不会把其他模块带到运行时。各模块的职责见[依赖图](../../docs/overview/module-boundaries-1.0.md#仓库内依赖图)。
+应用只有一条仓库内依赖链，`model-only → nonchain-model → nonchain-core`。唯一的外部运行库是 `com.fasterxml.jackson.core:jackson-core`，用于读取[结构化输出](../../nonchain-model/README.md)。Maven Enforcer 会检查传递依赖，若引入 Agent、模型适配器或厂商 SDK，构建会在运行示例之前停止。BOM 只管理版本，不会把其他模块带到运行时。各模块的职责见[依赖图](../../docs/overview/module-boundaries-1.0.md#仓库内依赖图)。

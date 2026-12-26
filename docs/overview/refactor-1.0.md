@@ -18,7 +18,7 @@
 - [x] **P1-02** 实现[模型协议](#模型协议)中的不可变配置、请求、响应和能力描述，验证并发请求的温度和输出上限互不影响。 [同步与流式并发隔离测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/RequestIsolationTest.java)
 - [x] **P1-03** 建立 Testkit，用脚本化模型和假工具离线复现多轮回复、流式分片、用量和错误。 [离线模型与工具测试](../../nonchain-testkit/README.md)
 - [x] **P1-04** 迁移 OpenAI 兼容、DashScope、vLLM 适配，验证多模态、工具调用分片合并和同步与流式结果一致。 [兼容端点与协议测试](../../providers/nonchain-openai/README.md)
-- [ ] **P1-05** 支持从 Java 类型生成 Schema 并解析结构化输出，分别验证非法 JSON、字段错误和能力不支持。
+- [x] **P1-05** 支持从 Java 类型生成 Schema 并解析结构化输出，分别验证非法 JSON、字段错误和能力不支持。 [Java 记录与结构化输出](../../nonchain-model/README.md)
 
 ### P2 · 一次运行的生命周期
 

@@ -32,6 +32,12 @@ for (var entry : source.entrySet()) {
 
 回归时用[同步与流式并发测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/RequestIsolationTest.java)检查参数隔离，用[消息测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/MessageTest.java)验证原容器和访问器都无法改写快照。工具增量按返回字段核对序号、ID、名称和参数，避免只比较复用的分片对象。
 
+## 结构化输出
+
+声明 Schema 和校验返回值使用同一份宿主类型描述。读取记录组件用 `getGenericType()`，对 `GenericArrayType` 递归检查元素后再创建数组。仅用 `getType()` 会把 `List<Integer>[]` 擦除成 `List[]`，只处理 `Class` 和 `ParameterizedType` 又会误拒绝这类数组。参见[嵌套数组与路径测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/StructuredOutputTest.java)。
+
+解析前检查停止原因。先读完一个 JSON 值并排除重复键与尾随输入，再调用业务构造器。即使第一段可用，`{"age":9} []` 也必须报解析错误，构造器调用次数为零。类型不匹配时仅返回由声明字段和索引组成的路径，如 `$.rows[1][0]`。额外字段指向父对象，避免把不可信的键名带入诊断。具体类型范围见[结构化输出](../../nonchain-model/README.md)。
+
 ## 兼容端点的请求边界
 
 验证适配器要检查本地回环服务实际收到的请求和次数。只看 SDK 的构造参数会漏掉传输层行为。

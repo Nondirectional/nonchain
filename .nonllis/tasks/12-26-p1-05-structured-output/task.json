@@ -1,0 +1,12 @@
+{
+  "name": "12-26-p1-05-structured-output",
+  "title": "P1-05 从 Java 记录生成 Schema 并校验模型输出",
+  "status": "in_progress",
+  "created_at": "2026-12-26",
+  "completed_at": null,
+  "branch": "main",
+  "parent": null,
+  "notes": "",
+  "tier": "large",
+  "tier_base": "large"
+}
