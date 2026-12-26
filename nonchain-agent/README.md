@@ -305,7 +305,7 @@ try (var app = AgentRuntime.builder().authorization(a -> a.toolName().equals("br
 
 参见[定义校验](src/test/java/io/github/nondirectional/nonchain/agent/SkillDefinitionTest.java)、[发现与命名](src/test/java/io/github/nondirectional/nonchain/agent/SkillDiscoveryTest.java)、[混合调用与指令顺序](src/test/java/io/github/nondirectional/nonchain/agent/SkillActivationTest.java)和[撤权与隐私](src/test/java/io/github/nondirectional/nonchain/agent/SkillAuthorizationTest.java)。
 
-## 按会话加载历史
+## 按会话加载和提交历史
 
 宿主在认证后提供租户、用户、Agent 和会话名。四项中任一项不同就使用独立历史。下面的例子先为一位用户填入一轮对话，两个用户随后共享同一个 Agent 和外部会话名。
 
@@ -326,15 +326,42 @@ try (var runtime = AgentRuntime.builder().sessionStore(store).build()) {
 }
 ```
 
-两次输出分别为 `COMPLETED 3` 和 `COMPLETED 1`。未配置存储时运行从空历史开始。配置后，每次运行在第一步前只读一次，完整的历史放在 Agent 指令和当前输入之间。返回值为空、归属不符或读取异常会在发送前以 `SESSION_LOAD_ERROR` 结束。排队期间已取消或调用额度为零时不读取。
+两次输出分别为 `COMPLETED 3` 和 `COMPLETED 1`。未配置存储时运行从空历史开始。配置后，每次运行在第一步前只加载一次，完整的历史放在 Agent 指令和当前输入之间。返回值为空、归属不符或读取异常会在发送前以 `SESSION_LOAD_ERROR` 结束。排队期间已取消或调用额度为零时不读取。
 
 宿主可以用 `store.load(key)` 获取不可变快照，按快照版本追加完整的消息组。系统指令、缺少结果或乱序的工具组会被拒绝。内存实现的 `store.clear(key, version)` 清空该会话并递增版本。即使内容为空也会保留键和版本，旧版本追加将抛出 `SessionConflictException`。运行时关闭不会清空宿主存储。内存存储适合本地试验，宿主自行管理容量和生命周期。见[会话隔离测试](src/test/java/io/github/nondirectional/nonchain/agent/SessionScopeTest.java)和[快照与清理测试](src/test/java/io/github/nondirectional/nonchain/agent/InMemorySessionStoreTest.java)。
+
+回答确定后，运行时按读取时的版本一次追加本次用户输入、已接收并进入步骤的转向、模型回答和完整工具组。之前的历史、系统和 Skill 指令、内置收尾提示、思考与 UI 通知不会重复写入。存储是有权持有原始交互的宿主组件，独立于 Trace。私密模式也会按配置提交，宿主须对同一会话的后续访问和发送持续执行隐私限制。当前运行的录制许可不会把以前的历史正文交给脱敏回调。
+
+成功时存储恰好递增一个版本，在持久化完成后才返回新版本。写入期间句柄仍显示 `RUNNING`，但控制入口已关闭。迟到的取消和转向返回 `false`。流式正文和模型结束事件都不能当作提交凭证。只有 `COMPLETED` 表示答案和必需写入均已确认。
+
+- 旧版本写入以 `FAILED` 和 `SESSION_CONFLICT` 结束，未写入本次批次。
+- 版本耗尽、存储异常或回执版本不符时返回 `SESSION_WRITE_ERROR`。如果存储已提交而回执丢失，原始操作可能已生效。先按会话和运行记录核对实际结果，框架不会自动重试。
+- 超限、取消和未正常结束的回复不追加会话。已生成的正文、步骤和用量仍可从结果核查。参见[并发与提交测试](src/test/java/io/github/nondirectional/nonchain/agent/SessionCommitTest.java)。
+
+## 持久化交互
+
+`TranscriptCodec` 的 JSON 格式版本为 1，与 `Session.version()` 的并发版本分开。下面的例子保存一组工具调用和回执。
+
+```java
+var call = new ToolCall("q1", "lookup", "{}");
+var transcript = new Transcript(List.of(
+    Message.user("有空位吗"),
+    Message.assistant("", List.of(call)),
+    Message.toolResult("q1", "有"),
+    Message.assistant("有空位")));
+String json = TranscriptCodec.encode(transcript);
+System.out.println(TranscriptCodec.decode(json).equals(transcript));
+```
+
+此例输出 `true`。单消息用 `encodeMessage` 和 `decodeMessage`，可以单独编解码系统消息和工具回执。逐条恢复的消息要通过 `new Transcript(entries)` 验证完整分组，系统消息仅用于受信配置。编解码保留文本分段、URL 引用、内联图片的媒体类型与 Base64 字节，以及原始工具参数，期间不会请求图片地址。单个字符串上限为 20,000,000 个 UTF-16 代码单元，包含图片编码后的字符串。存储与传输须保护原文。
+
+解码拒绝没有格式版本、版本未知、字段重复、额外字段、消息角色不符或尾随数据的输入。导入旧记录前由宿主核对来源、归属和可见性，不能只补一个版本号。见[格式与错误边界测试](src/test/java/io/github/nondirectional/nonchain/agent/TranscriptCodecTest.java)。
 
 ## 运行时的边界
 
 - `AgentSpec.name` 是稳定的 Agent 标识。同一个租户、用户和会话下，需要分开保存历史的 Agent 应使用不同名称。默认普通步数 10，收尾额度 3，设为 0 可禁用收尾。
 - 每次调用提供独立 `RunRequest`。租户和用户来自宿主的认证结果，会话名由宿主校验。用户输入只接受用户角色，图片可用 `input(Message.user(...))` 传入。不得从模型消息推导身份或覆盖指令。
-- `SessionKey` 按租户、用户、Agent、会话名逐项比较。`Session` 是带版本的只读快照。当前阶段由宿主显式追加历史，运行时只负责加载。
+- `SessionKey` 按租户、用户、Agent、会话名逐项比较。`Session` 是带版本的只读快照。配置会话存储后，运行时按加载时的版本批量追加。
 - 每个 `Run` 拥有独立的运行 ID 和步骤进度。可在请求上设置 `privateContext(true)` 与 `cancellation(token)`。宿主共享的模型和外部取消信号仍由宿主管理。
 - 发送前会按模型配置和公开能力分别检查原请求与准备后的请求。例如，模型将文本引用转换为图片时，两处都要声明支持图片。自定义模型的 `prepare` 可以调整消息，但必须保留私密标记、原取消信号对象、工具范围、调用记录和输出约束，否则运行在发送前结束。
 - 先检查 `result.status()`。失败时 `failure()` 只给出公开分类。缺少用量、调用中断或合计溢出时 `usage()` 为空。`output()` 和 `steps()` 含原始内容，只能交给有权查看该次运行的人。宿主可用 `AgentRuntime.builder().diagnostics(...)` 接收运行 ID 和原始异常。异常可能含敏感内容，私密运行禁用此通道。
@@ -343,11 +370,11 @@ try (var runtime = AgentRuntime.builder().sessionStore(store).build()) {
 
 | 终态 | 触发条件 |
 | --- | --- |
-| `COMPLETED` | 获准的最后一轮正常停止也能成功 |
+| `COMPLETED` | 回答正常结束且已确认必需的会话写入，最后一个允许的请求也能成功 |
 | `STEP_LIMIT_REACHED` | 仍需下一步，普通轮次和收尾轮次已经用完 |
 | `BUDGET_EXCEEDED` | 本次请求的 `modelCallBudget` 次数配额已耗尽，0 表示零发送 |
 | `CANCELLED` | 取消信号生效，后续步骤不再启动 |
-| `FAILED` | 会话加载、准备或调用异常，或者模型因长度限制等原因未正常停止 |
+| `FAILED` | 会话读取或提交异常、准备或调用异常，或者模型因长度限制等原因未正常停止 |
 
 普通轮次结束且仍需继续时，只在第一轮收尾前追加一次收尾提示。调用配额包括收尾轮，和上下文 Token 预算分开计算。步数和调用配额同时耗尽时返回 `STEP_LIMIT_REACHED`。
 

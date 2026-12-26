@@ -133,6 +133,14 @@ for (var entry : source.entrySet()) {
 
 按键清空也要递增版本。如果删除最后一条消息后将版本重置为零，清空前持有零版本的写入者便可以恢复旧内容。用[内存存储测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/InMemorySessionStoreTest.java)同时检查清空空会话、清空非空会话、读取旧快照，以及拒绝旧版本追加。
 
+## 确认会话提交与持久化
+
+接受最终答案后关闭取消与转向入口，按加载版本只追加一次真实交互。存储在完成后返回恰好递增一的版本，随后才能发布成功状态、终态事件和根 Trace。旧版本冲突表示本批次未写入，其他异常可能只是回执丢失，不能推断回滚或重跑模型与工具。用[提交测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SessionCommitTest.java)阻塞写入并检查成功尚未发布，再分别模拟冲突、异常和回执不符。每种故障都要让模型先调用工具再回答，同时核对模型两次、处理器一次、追加一次和两步累计用量。只有文本回复的测试无法暴露处理器重放。
+
+真实交互按来源收集，不从模型请求末尾截取。真实转向会落入本次批次，框架追加的收尾提示即使也使用用户角色仍不能入库。当前录制许可仅覆盖本次运行，历史只参与实际模型输入条数的统计。用先私密后允许录制的两次调用核对策略接收的原文。
+
+`TranscriptCodec` 的格式版本与并发版本独立。拒绝旧记录的缺失版本、未知字段和不完整工具组。URL 图片保留引用，内联图片保留媒体类型和字节。仅在 Java 字符串之间读写会漏掉孤立 UTF-16 代理项经过 UTF-8 持久化时被替换的问题。用 `StoredJson` 直接生成 UTF-8 字节，并在[格式测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/TranscriptCodecTest.java)中将 JSON 实际转成字节再读回。
+
 ## 构建与消费验证
 
 ```sh

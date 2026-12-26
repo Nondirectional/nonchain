@@ -106,4 +106,23 @@ class InMemorySessionStoreTest {
         assertThrows(NullPointerException.class, () -> store.append(HOME, 1, null));
         assertEquals(before, store.load(HOME));
     }
+
+    @Test
+    void appendExtendsRatherThanReplacesAndAnOldVersionCannotChangeTheBatch() {
+        var store = new InMemorySessionStore();
+        var first = List.of(Message.user("one"), Message.assistant("first"));
+        var second = List.of(Message.user("two"), Message.assistant("second"));
+        var stale = store.load(HOME);
+        assertEquals(1, store.append(HOME, stale.version(), first));
+        var afterFirst = store.load(HOME);
+        assertEquals(first, afterFirst.transcript().entries());
+        assertThrows(SessionConflictException.class, () -> store.append(HOME, stale.version(), second));
+        assertEquals(afterFirst, store.load(HOME));
+        assertEquals(2, store.append(HOME, afterFirst.version(), second));
+        assertEquals(List.of(first.getFirst(), first.getLast(), second.getFirst(), second.getLast()),
+                store.load(HOME).transcript().entries());
+        assertThrows(SessionConflictException.class, () -> store.append(HOME, afterFirst.version(), second));
+        assertEquals(2, store.load(HOME).version());
+        assertEquals(first, afterFirst.transcript().entries());
+    }
 }

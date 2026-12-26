@@ -13,7 +13,9 @@ public interface SessionStore {
     Session load(SessionKey key);
 
     /**
-     * Atomically append a nonempty batch of complete interactions and return the next version.
+     * Atomically append a nonempty batch of complete interactions and return exactly expectedVersion + 1.
+     * Return only after the write has committed. On an uncertain outcome, throw a different exception
+     * from SessionConflictException. A caller cannot assume such a write was rolled back.
      * @throws SessionConflictException if the expected version is stale
      */
     long append(SessionKey key, long expectedVersion, List<Message> entries);

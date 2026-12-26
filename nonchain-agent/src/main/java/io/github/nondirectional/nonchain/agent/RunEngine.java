@@ -75,6 +75,11 @@ final class RunEngine {
                 diagnose(run, failure);
                 return state.fail(run.id, RunFailure.SESSION_LOAD_ERROR);
             }
+            if (run.session.version() == Long.MAX_VALUE) {
+                // The required next version is impossible. Do not start side effects for this run.
+                cancellation.throwIfCancelled();
+                return state.fail(run.id, RunFailure.SESSION_WRITE_ERROR);
+            }
         }
         while (true) {
             cancellation.throwIfCancelled();
@@ -116,7 +121,7 @@ final class RunEngine {
             switch (reason) {
                 case STOP -> {
                     if (run.control.acceptAnswer()) {
-                        return state.finish(run.id, RunStatus.COMPLETED);
+                        return commit(run);
                     }
                 }
                 case TOOL_CALLS -> { /* next step sees the complete call/result group */ }
@@ -125,6 +130,29 @@ final class RunEngine {
                 }
             }
         }
+    }
+
+    /** Answer acceptance closes controls, but completion still depends on the host's acknowledgment. */
+    @SuppressWarnings("removal")
+    private RunResult commit(Run run) {
+        if (sessions != null) {
+            var snapshot = run.session;
+            try {
+                long expected = Math.incrementExact(snapshot.version());
+                long version = sessions.append(snapshot.key(), snapshot.version(), run.state.additions());
+                if (version != expected) {
+                    throw new IllegalStateException("Invalid session commit acknowledgment");
+                }
+            } catch (VirtualMachineError | ThreadDeath fatal) {
+                throw fatal;
+            } catch (Throwable failure) {
+                diagnose(run, failure);
+                var error = failure instanceof SessionConflictException
+                        ? RunFailure.SESSION_CONFLICT : RunFailure.SESSION_WRITE_ERROR;
+                return run.state.fail(run.id, error);
+            }
+        }
+        return run.state.finish(run.id, RunStatus.COMPLETED);
     }
 
     private void diagnose(Run run, Throwable failure) {

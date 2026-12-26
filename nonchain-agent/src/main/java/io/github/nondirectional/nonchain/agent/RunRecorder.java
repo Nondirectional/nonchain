@@ -1,7 +1,6 @@
 package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.core.RunId;
-import io.github.nondirectional.nonchain.model.ModelRequest;
 import io.github.nondirectional.nonchain.model.ModelResponse;
 import io.github.nondirectional.nonchain.model.StopReason;
 import io.github.nondirectional.nonchain.model.ToolCall;
@@ -117,7 +116,7 @@ final class RunRecorder {
             outcome = TraceSpan.Outcome.CANCELLED;
         }
 
-        void modelResponse(ModelRequest original, int preparedMessageCount, ModelResponse response, boolean streaming) {
+        void modelResponse(RunState state, int preparedMessageCount, ModelResponse response, boolean streaming) {
             if (store == null) {
                 return;
             }
@@ -137,7 +136,7 @@ final class RunRecorder {
             }
             var messages = new ArrayList<Map<String, String>>();
             // A provider may merge roles or add text. Only original messages have a trusted field of origin.
-            for (var message : original.messages()) {
+            for (var message : state.recordable()) {
                 // Tool content belongs to its authorized action. Never reclassify it as a prompt field.
                 var field = switch (message.role()) {
                     case SYSTEM -> TracePolicy.Field.SYSTEM;

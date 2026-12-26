@@ -12,6 +12,7 @@ import java.util.OptionalLong;
 /** Owned by the thread advancing one run. Results receive a snapshot. */
 final class RunState {
     private final List<Message> messages = new ArrayList<>();
+    private final List<Message> additions = new ArrayList<>();
     private final List<Step> steps = new ArrayList<>();
     private Optional<TokenUsage> usage = Optional.empty();
     private OptionalLong window = OptionalLong.empty();
@@ -24,11 +25,34 @@ final class RunState {
 
     void initialize(AgentSpec spec, RunRequest request, Session session) {
         messages.clear();
+        additions.clear();
         if (!spec.instructions().isBlank()) {
             messages.add(Message.system(spec.instructions()));
         }
         messages.addAll(session.transcript().entries());
-        messages.add(request.input());
+        interact(request.input());
+    }
+
+    private void interact(Message message) {
+        additions.add(message);
+        messages.add(message);
+    }
+
+    /** A single batch of new interactions, without instructions, old history or synthetic prompts. */
+    List<Message> additions() {
+        return List.copyOf(additions);
+    }
+
+    /** This request's recording permission does not apply to earlier conversations. */
+    List<Message> recordable() {
+        var first = messages.getFirst();
+        if (first.role() != Message.Role.SYSTEM) {
+            return additions();
+        }
+        var current = new ArrayList<Message>(additions.size() + 1);
+        current.add(first);
+        current.addAll(additions);
+        return List.copyOf(current);
     }
 
     void contextWindow(OptionalLong value) {
@@ -49,7 +73,7 @@ final class RunState {
 
     void addSteering(List<String> steering) {
         for (var message : steering) {
-            messages.add(Message.user(message));
+            interact(Message.user(message));
         }
     }
 
@@ -77,9 +101,9 @@ final class RunState {
             usage = Optional.empty();
         }
         steps.add(step);
-        messages.add(response.asMessage());
+        interact(response.asMessage());
         for (var action : step.toolResults()) {
-            messages.add(action.asMessage());
+            interact(action.asMessage());
         }
         if (!response.text().isEmpty()) {
             output = response.text();

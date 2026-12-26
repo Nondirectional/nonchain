@@ -9,8 +9,8 @@ import java.util.TreeMap;
 /** Canonical JSON data, detached from every mutable input. Integer values are represented as longs. */
 final class TraceValues {
     static final int MAX_DEPTH = 32;
-    static final int MAX_NAME_LENGTH = 50_000;
-    static final int MAX_STRING_LENGTH = 20_000_000;
+    static final int MAX_NAME_LENGTH = StoredJson.MAX_NAME_LENGTH;
+    static final int MAX_STRING_LENGTH = StoredJson.MAX_STRING_LENGTH;
 
     private TraceValues() {}
 

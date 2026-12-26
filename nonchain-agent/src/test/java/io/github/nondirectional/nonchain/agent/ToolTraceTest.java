@@ -1,7 +1,6 @@
 package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.core.RunId;
-import io.github.nondirectional.nonchain.model.ModelRequest;
 import io.github.nondirectional.nonchain.model.ModelResponse;
 import io.github.nondirectional.nonchain.model.ToolCall;
 import io.github.nondirectional.nonchain.testkit.ScriptedChatModel;
@@ -66,7 +65,7 @@ class ToolTraceTest {
         try (root; var pool = Executors.newFixedThreadPool(calls.size())) {
             var parent = run.recorder.model(1);
             try (parent) {
-                parent.modelResponse(ModelRequest.user("synthetic"), 1, response, false);
+                parent.modelResponse(run.state, 1, response, false);
             }
             var actions = new ArrayList<Future<ToolAction>>();
             for (int i = 0; i < calls.size(); i++) {

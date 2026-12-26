@@ -38,7 +38,7 @@ final class StepExecutor {
                 response = Objects.requireNonNull(streaming ? model.stream(prepared, run::delta)
                         : model.generate(prepared), "model response");
                 run.observeCancellation();
-                span.modelResponse(request, prepared.messages().size(), response, streaming);
+                span.modelResponse(run.state, prepared.messages().size(), response, streaming);
             } catch (RuntimeException | Error failure) {
                 boolean cancelled = (failure instanceof CancellationException || run.observeCancellation())
                         && run.signalFailure() == null;
