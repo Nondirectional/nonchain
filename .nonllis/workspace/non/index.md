@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 6
+- **Total Sessions**: 7
 - **Last Active**: 2026-12-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~151 | Active |
+| `journal-1.md` | ~167 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 7 | 2026-12-26 | P0-03 分类现有测试并指定 Nonchain 1.0 回归测试位置 | `56b19608daf2dc153e313f4e366ad303a5f8c236` | `main` |
 | 6 | 2026-12-26 | P0-02 确认 Nonchain 1.0 模块边界、依赖图和升级影响 | `775725532053cf2f9f895a2642d80686a3d573ea` | `main` |
 | 5 | 2026-12-26 | P0-01 编写 Nonchain 1.0 十个目标场景的 Java API 示例 | `f295c4cd88bc84b1f2009ae80d62cbc1f852f6d2` | `main` |
 | 4 | 2026-12-26 | 记录 Nonchain 1.0 重构方案和分阶段 TODO 清单 | `503e2e81e86349e8f2ed9e43d13046081860768d`, `49c9adbc096f8c44301a8eaa371f76c1001b7dc3` | `main` |
