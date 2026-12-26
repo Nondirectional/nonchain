@@ -165,3 +165,20 @@
 - 记录　清单追溯 0.x 行为，不改变运行契约，无需更新项目规范。
 - 记录　派发 worker=0，独立评审 reviewer=3，首轮约 142 秒、复审约 151 秒、终审约 80 秒。
 - 待办　P1-01 建立 Java 21 Maven 模块与 BOM，验证独立模型应用的依赖边界。
+
+
+## Session 8: P1-01 建立 Java 21 模块、BOM 和独立模型应用
+<!-- nonllis:session 8 -->
+
+- **Date**: 2026-12-26 · **Task**: 12-26-p1-01-java21-modules · **Branch**: `main`
+- 摘要　完成 P1-01，建立 Java 21 独立构建、11 个库与 BOM，通过仅依赖模型接口的外部应用验证运行隔离。
+- 提交　`7af5dddb44bb6752e459e7cf6592068c2df45168` build: 建立 Java 21 模块和 BOM 并完成 P1-01
+- 验证　独立 mvn -f nonchain-parent/pom.xml clean verify 通过，核心与模型 5 项通过，全部类文件 major 65。
+- 验证　JDK 11、17、21 根 mvn -o -B -ntp clean verify 分别通过 628、628、633 项，均无跳过。
+- 验证　隔离本地仓库 clean install、仓库外 clean verify dependency:tree、11 个受管坐标和 11 条边核验通过。JDK 17、应用引 Agent 和传递引 workflow 的拒绝测试通过。
+- 验证　GFM 拟提交 36 个链接 24 个锚点、索引两行独立暂存、29 文件校验与 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p1_01_final（终审），/root/p1_01_review（首轮）): 独立只读评审与复审通过。核对 29 份拟提交文件、依赖图与 BOM、Java 版本、模型契约、独立消费与依赖隔离、三套构建、规范及部分暂存边界，确认验收通过。
+- 记录　原有六模块在迁移期保留。新父 POM 独立构建 1.0.0-SNAPSHOT，BOM 只管理版本。最小接口使用可取消的批量向量模型与不可变向量，其他 9 个库按后续阶段填充。
+- 记录　首轮通过后补充 Java 21 构建和消费规范，准确隔离预存索引改动。重跑三组构建、外部消费和反例，独立复审通过。
+- 记录　派发 worker=0，独立评审 reviewer=2，首轮约 73 秒、复审约 69 秒。
+- 待办　P1-02 实现不可变模型协议、能力检查和并发配置隔离。
