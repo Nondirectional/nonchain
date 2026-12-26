@@ -5,8 +5,13 @@ import java.lang.reflect.InvocationTargetException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 /** Bind only the types approved by the host's record declaration. No input-directed class lookup. */
 final class OutputBinding {
@@ -17,6 +22,10 @@ final class OutputBinding {
             case OutputShape.RecordType record -> record(record, input, path);
             case OutputShape.Sequence sequence -> sequence(sequence, input, path);
             case OutputShape.Scalar scalar -> scalar(scalar.type(), input, path);
+            case OutputShape.Dictionary dictionary -> dictionary(dictionary.element(), input, path);
+            case OutputShape.JsonValue json -> jsonValue(json, input, path);
+            case OutputShape.Maybe maybe -> input == null ? Optional.empty()
+                    : Optional.of(bind(maybe.element(), input, path));
         };
     }
 
@@ -24,13 +33,15 @@ final class OutputBinding {
         if (!(input instanceof Map<?, ?> object)) {
             throw new OutputValidationException(path);
         }
+        // A missing optional field must not make room for an undeclared field.
+        long declared = record.fields().stream().filter(field -> object.containsKey(field.name())).count();
+        if (object.size() != declared) {
+            throw new OutputValidationException(path);
+        }
         var args = new Object[record.fields().size()];
         for (int index = 0; index < args.length; index++) {
             var field = record.fields().get(index);
             args[index] = bind(field.shape(), object.get(field.name()), path + "." + field.name());
-        }
-        if (object.size() != args.length) {
-            throw new OutputValidationException(path);
         }
         try {
             return record.constructor().newInstance(args);
@@ -44,6 +55,7 @@ final class OutputBinding {
         }
     }
 
+    @SuppressWarnings("removal")
     private static Object sequence(OutputShape.Sequence sequence, Object input, String path) {
         if (!(input instanceof List<?> list)) {
             throw new OutputValidationException(path);
@@ -59,7 +71,42 @@ final class OutputBinding {
         for (int i = 0; i < list.size(); i++) {
             values.add(bind(sequence.element(), list.get(i), path + "[" + i + "]"));
         }
+        if (sequence.type() == Set.class) {
+            try {
+                // Host records can run arbitrary hashCode/equals code, including throwing with private input.
+                return Collections.unmodifiableSet(new LinkedHashSet<>(values));
+            } catch (VirtualMachineError | ThreadDeath fatal) {
+                throw fatal;
+            } catch (Throwable rejected) {
+                throw new OutputValidationException(path);
+            }
+        }
         return List.copyOf(values);
+    }
+
+    private static Object dictionary(OutputShape element, Object input, String path) {
+        if (!(input instanceof Map<?, ?> object)) {
+            throw new OutputValidationException(path);
+        }
+        var values = new LinkedHashMap<String, Object>();
+        for (var field : object.entrySet()) {
+            // Dynamic keys can contain private input and must not appear in validation errors.
+            values.put((String) field.getKey(), bind(element, field.getValue(), path));
+        }
+        return Collections.unmodifiableMap(values);
+    }
+
+    private static Object jsonValue(OutputShape.JsonValue json, Object input, String path) {
+        return switch (input) {
+            case null -> null;
+            case String value -> value;
+            case Boolean value -> value;
+            case OutputJson.Numeric number -> scalar(number.integral() ? BigInteger.class : BigDecimal.class,
+                    number, path);
+            case Map<?, ?> map -> dictionary(json, map, path);
+            case List<?> list -> list.stream().map(item -> jsonValue(json, item, path)).toList();
+            default -> throw new OutputValidationException(path);
+        };
     }
 
     private static Object scalar(Class<?> type, Object input, String path) {

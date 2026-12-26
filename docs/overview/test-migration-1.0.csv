@@ -458,7 +458,7 @@ chain,com.non.chain.tool.ToolRegistryTest,parseNullValue,保留行为,P3-03,nonc
 chain,com.non.chain.tool.ToolRegistryTest,parseEmptyInput,保留行为,P3-03,nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolArgumentsTest.java,嵌套结构、数组、转义和空值正确解析，非法输入不触发处理器
 chain,com.non.chain.tool.ToolRegistryTest,parseInvalidJsonThrows,保留行为,P3-03,nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolArgumentsTest.java,嵌套结构、数组、转义和空值正确解析，非法输入不触发处理器
 chain,com.non.chain.tool.ToolRegistryTest,parseTopLevelArrayThrows,保留行为,P3-03,nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolArgumentsTest.java,嵌套结构、数组、转义和空值正确解析，非法输入不触发处理器
-chain,com.non.chain.tool.ToolRegistryTest,annotationListGeneratesArrayItemsNumber,保留行为,P3-01,nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolSchemaTest.java,注解生成集合和对象 Schema，验证数组、列表与集合的参数绑定
+chain,com.non.chain.tool.ToolRegistryTest,annotationListGeneratesArrayItemsNumber,主动变更,P3-01,nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolSchemaTest.java,List<Integer> 的元素类型收紧为 integer 并拒绝小数，List<Double> 仍使用 number
 chain,com.non.chain.tool.ToolRegistryTest,annotationArrayGeneratesArrayItemsString,保留行为,P3-01,nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolSchemaTest.java,注解生成集合和对象 Schema，验证数组、列表与集合的参数绑定
 chain,com.non.chain.tool.ToolRegistryTest,annotationMapGeneratesObjectType,保留行为,P3-01,nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolSchemaTest.java,注解生成集合和对象 Schema，验证数组、列表与集合的参数绑定
 chain,com.non.chain.tool.ToolRegistryTest,annotationEndToEndIntArray,保留行为,P3-01,nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolSchemaTest.java,注解生成集合和对象 Schema，验证数组、列表与集合的参数绑定

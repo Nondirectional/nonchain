@@ -9,6 +9,7 @@ public final class AgentSpec {
     private final String name;
     private final String instructions;
     private final ChatModel model;
+    private final ToolCatalog tools;
     private final int maxSteps;
     private final int graceTurns;
 
@@ -16,6 +17,7 @@ public final class AgentSpec {
         name = RunIdentity.identifier(builder.name, "name");
         instructions = Objects.requireNonNull(builder.instructions, "instructions");
         model = Objects.requireNonNull(builder.model, "model");
+        tools = builder.tools;
         maxSteps = builder.maxSteps;
         graceTurns = builder.graceTurns;
         if (maxSteps <= 0 || graceTurns < 0 || (long) maxSteps + graceTurns > Integer.MAX_VALUE) {
@@ -40,6 +42,10 @@ public final class AgentSpec {
         return model;
     }
 
+    public ToolCatalog tools() {
+        return tools;
+    }
+
     public int maxSteps() {
         return maxSteps;
     }
@@ -52,6 +58,7 @@ public final class AgentSpec {
         private String name;
         private String instructions = "";
         private ChatModel model;
+        private ToolCatalog tools = ToolCatalog.of();
         private int maxSteps = 10;
         private int graceTurns = 3;
 
@@ -69,6 +76,16 @@ public final class AgentSpec {
 
         public Builder model(ChatModel value) {
             model = value;
+            return this;
+        }
+
+        /** Replace the catalog. Registration grants no execution rights. */
+        public Builder tools(Tool<?, ?>... value) {
+            return tools(ToolCatalog.of(value));
+        }
+
+        public Builder tools(ToolCatalog value) {
+            tools = Objects.requireNonNull(value, "tools");
             return this;
         }
 

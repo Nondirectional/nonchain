@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /** The same field tree drives the wire schema and local validation. */
@@ -32,11 +33,48 @@ sealed interface OutputShape {
         }
     }
 
-    /** Either a List or a Java array, including arrays of primitive components. */
+    /** A list, a tool set, or an array (including primitive arrays). */
     record Sequence(Class<?> type, OutputShape element) implements OutputShape {
         @Override
         public Map<String, Object> schema() {
             return Map.of("type", "array", "items", element.schema());
+        }
+    }
+
+    record Dictionary(OutputShape element) implements OutputShape {
+        @Override
+        public Class<?> type() {
+            return Map.class;
+        }
+
+        @Override
+        public Map<String, Object> schema() {
+            return Map.of("type", "object", "additionalProperties", element.schema());
+        }
+    }
+
+    /** Restricted to values within a tool's explicitly declared Map<String, Object>. */
+    record JsonValue() implements OutputShape {
+        @Override
+        public Class<?> type() {
+            return Object.class;
+        }
+
+        @Override
+        public Map<String, Object> schema() {
+            return Map.of();
+        }
+    }
+
+    record Maybe(OutputShape element) implements OutputShape {
+        @Override
+        public Class<?> type() {
+            return Optional.class;
+        }
+
+        @Override
+        public Map<String, Object> schema() {
+            return Map.of("anyOf", List.of(element.schema(), Map.of("type", "null")));
         }
     }
 
@@ -54,26 +92,50 @@ sealed interface OutputShape {
             for (var field : fields) {
                 properties.put(field.name(), field.shape().schema());
             }
-            return Map.of("type", "object", "properties", properties, "required", List.copyOf(properties.keySet()),
-                    "additionalProperties", false);
+            var required = fields.stream().filter(f -> !(f.shape() instanceof Maybe)).map(Field::name).toList();
+            return Map.of("type", "object", "properties", properties, "required", required, "additionalProperties", false);
         }
     }
 
     static OutputShape describe(Class<?> root) {
-        return new Inspector().describe(root, 0);
+        return new Inspector(false).describe(root, 0);
+    }
+
+    static OutputShape toolParameters(Class<?> root) {
+        return new Inspector(true).describe(root, 0);
     }
 
     /** Bound expansion even for acyclic records that repeat the same nested type many times. */
     final class Inspector {
         private final Set<Class<?>> stack = new HashSet<>();
+        private final boolean tool;
         private int nodes;
+
+        private Inspector(boolean tool) {
+            this.tool = tool;
+        }
 
         private OutputShape describe(Type type, int depth) {
             if (depth > 48 || ++nodes > 4096) {
                 throw new IllegalArgumentException("Structured output type is too complex");
             }
-            if (type instanceof ParameterizedType p && p.getRawType() == List.class) {
-                return new Sequence(List.class, describe(p.getActualTypeArguments()[0], depth + 1));
+            if (type instanceof ParameterizedType p) {
+                var raw = p.getRawType();
+                var args = p.getActualTypeArguments();
+                if (raw == List.class || tool && raw == Set.class) {
+                    return new Sequence((Class<?>) raw, describe(args[0], depth + 1));
+                }
+                if (tool && raw == Map.class && args[0] == String.class) {
+                    return new Dictionary(args[1] == Object.class ? new JsonValue() : describe(args[1], depth + 1));
+                }
+                if (tool && raw == Optional.class) {
+                    var element = describe(args[0], depth + 1);
+                    if (element instanceof Maybe) {
+                        throw unsupported();
+                    }
+                    return new Maybe(element);
+                }
+                throw unsupported();
             }
             if (type instanceof GenericArrayType array) {
                 var element = describe(array.getGenericComponentType(), depth + 1);

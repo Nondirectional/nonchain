@@ -51,3 +51,14 @@ var usage = response.usage();
 - 类型推导最多展开 4096 个节点、48 层嵌套，JSON 输入最多嵌套 128 层。无法展开的类型会在发送前被拒绝。模型提供方还可能对支持的 Schema 子集另有限制。
 
 在仓库根目录运行 `mvn -f nonchain-parent/pom.xml -pl :nonchain-openai -am clean test`。参见[类型推导](src/test/java/io/github/nondirectional/nonchain/model/StructuredSchemaTest.java)、[解析与字段校验](src/test/java/io/github/nondirectional/nonchain/model/StructuredOutputTest.java)、[请求隔离与终止检查](src/test/java/io/github/nondirectional/nonchain/model/StructuredGenerationTest.java)和[实际 HTTP 与流式报文](../providers/nonchain-openai/src/test/java/io/github/nondirectional/nonchain/openai/StructuredTransportTest.java)。
+
+## 工具参数
+
+`ToolParameters.of(Input.class)` 为工具的输入记录生成 `schema()`，`parse(json)` 返回新的记录实例。缺少参数文本或传入空白文本时按空对象解析，必填字段仍须提供。工具专用的以下规则不改变上文 `StructuredOutput` 的类型限制。
+
+- `Optional<T>` 组件可以省略，显式传入 `null` 也会绑定为 `Optional.empty()`。额外键仍会被拒绝。
+- `List<Integer>` 的数组元素声明为 `integer`，只绑定整数形式的 JSON 数字。`List<Double>` 的数组元素声明为 `number`。
+- `Set<T>` 接收数组，按首次出现顺序用 Java 的相等性规则去重。列表、集合与映射返回只读容器，Java 数组由每次解析单独创建。
+- `Map<String, T>` 对每个值按声明类型校验。`Map<String, Object>` 保留 JSON 原生对象、列表、字符串、布尔值、空值和数字，整数用 `BigInteger`，小数用 `BigDecimal`。数据中的类名只是普通字符串，框架不会据此加载类。
+
+参见[参数绑定测试](src/test/java/io/github/nondirectional/nonchain/model/ToolParametersTest.java)和[在 Agent 中声明工具](../nonchain-agent/README.md#声明工具)。

@@ -87,6 +87,14 @@ for (var entry : source.entrySet()) {
 
 在借用线程池时，任务自身负责处理工作异常、完成等待和恢复进入前的追踪作用域。只安装虚拟线程未捕获异常处理器，无法覆盖会拦截任务异常的宿主执行器。在同一个工作线程中依次跑成功、取消、模型异常和工作异常路径，对照开启和关闭追踪时的外层标识。
 
+## 工具定义与参数绑定
+
+`Tool.define` 和 `@ToolDef` 共用一个输入记录、字段树与处理器调用路径。按类型把 `ToolContext` 注入到注解方法，参数位置不影响模型看到的 Schema。宿主可以检查目录，不能通过目录直接调用处理器。拒绝重复名称、非法方法签名和无法绑定的字段，防止模型选中一个名字、实际执行另一个处理器。
+
+`ToolParameters` 只在工具输入模式中扩展集合、可选字段和字符串键的映射。动态值限定为 JSON 数据，数字保留精度，字段值不能指定宿主要构造的 Java 类型。集合去重也会调用宿主记录的 `hashCode` 与 `equals`。与构造器一样，普通异常只报告声明的字段路径，不能附带含有原始参数的异常原因。用[绑定测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/ToolParametersTest.java)同时检查工具可接收动态对象、结构化输出仍拒绝动态对象。
+
+迁移时要对照旧断言核对 Schema 和实际绑定。只验证数组的总和或列表的长度会漏掉顺序颠倒。用[工具定义测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolSchemaTest.java)分别断言两种入口的元素值与顺序。整数列表生成 `integer` 并拒绝小数，浮点列表使用 `number`。旧版整数列表曾声明 `number`，收窄模型可提交的参数要在[迁移清单](../../docs/overview/test-migration-1.0.md)登记为主动变更。
+
 ## 构建与消费验证
 
 ```sh

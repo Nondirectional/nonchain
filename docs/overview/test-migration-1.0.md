@@ -4,11 +4,13 @@
 
 | 来源模块 | 测试类 | 保留行为 | 主动变更 | 淘汰旧入口 | 方法总数 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `chain` | 52 | 333 | 150 | 10 | 493 |
+| `chain` | 52 | 332 | 151 | 10 | 493 |
 | `chain-document` | 18 | 99 | 2 | 0 | 101 |
 | `chain-mysql` | 2 | 12 | 5 | 0 | 17 |
 | `chain-postgres` | 2 | 12 | 5 | 0 | 17 |
-| **合计** | **74** | **456** | **162** | **10** | **628** |
+| **合计** | **74** | **455** | **163** | **10** | **628** |
+
+P3-01 将 `ToolRegistryTest.annotationListGeneratesArrayItemsNumber` 归为主动变更。旧版为 `List<Integer>` 生成的 `number` 允许小数，1.0 改用 `integer`，与实际绑定一致。`List<Double>` 的元素类型仍为 `number`。
 
 `chain-example` 和 `chain-elasticsearch` 在这个基线没有执行的测试方法。`AdvancedFakeLlm`、`FakeRunLlm` 和 `TestText` 属于测试辅助代码，其中可复用的模型脚本由 P1-03 的 Testkit 承接。
 

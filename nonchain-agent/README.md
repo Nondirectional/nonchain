@@ -142,6 +142,34 @@ model.assertExhausted();
 
 借入的执行器必须让每个已接收的任务执行一次，或在提交时明确抛出拒绝异常。静默丢弃任务、强制清空队列可能使句柄一直等待。取消已排队的运行后，任务在获得执行机会时返回 `CANCELLED`，不会调用模型。运行在终态通知前归还名额。使用有限大小的线程池时，请避免在工作线程内等待排在同一线程池队列中的任务。详见[资源所有权测试](src/test/java/io/github/nondirectional/nonchain/agent/ResourceOwnershipTest.java)。
 
+## 声明工具
+
+用一个输入记录描述模型可填写的业务字段。`Tool.define` 和带 `@ToolDef` 的方法使用相同的[参数绑定规则](../nonchain-model/README.md#工具参数)。下面两种声明均生成仅含 `city` 的参数 Schema。
+
+```java
+record WeatherInput(String city) {}
+record WeatherOutput(String city, double temperature) {}
+
+var weather = Tool.define("weather", "查询城市天气", WeatherInput.class, WeatherOutput.class,
+        (context, input) -> new WeatherOutput(input.city(), 18));
+
+class WeatherService {
+    @ToolDef(name = "weather", description = "查询城市天气")
+    public WeatherOutput query(WeatherInput input, ToolContext context) {
+        return new WeatherOutput(input.city(), 18);
+    }
+}
+var catalog = ToolCatalog.scan(new WeatherService());
+var schema = catalog.schemas().getFirst();
+System.out.println(schema.name() + " " + schema.equals(weather.schema()));
+```
+
+输出为 `weather true`。可在定义上使用 `.tools(weather)` 或 `.tools(catalog)`。每次设置都替换整个目录。`ToolCatalog.of` 保留注册顺序，`scan` 只扫描给定对象所属类直接声明的公开实例方法，按工具名排序。重名会拒绝注册。
+
+注解方法接受一个输入记录，另可在其前或后声明 `ToolContext`。运行时从宿主的运行信息提供上下文，模型参数不能注入身份。返回类型可以是记录、字符串、布尔值、受支持的数值或枚举，不能返回空值。使用命名模块时，需要让 Agent 能访问注解方法、模型库能访问记录的构造器。共享的处理器及其宿主对象应支持并发调用。
+
+`AgentSpec.tools().schemas()` 供宿主查看全部注册信息。注册本身不授予权限。参见[Schema 和宿主注入测试](src/test/java/io/github/nondirectional/nonchain/agent/ToolSchemaTest.java)。
+
 ## 运行时的边界
 
 - `AgentSpec.name` 是稳定的 Agent 标识。同一个租户、用户和会话下，需要分开保存历史的 Agent 应使用不同名称。默认普通步数 10，收尾额度 3，设为 0 可禁用收尾。
@@ -163,6 +191,6 @@ model.assertExhausted();
 
 普通轮次结束且仍需继续时，只在第一轮收尾前追加一次收尾提示。调用配额包括收尾轮，和上下文 Token 预算分开计算。步数和调用配额同时耗尽时返回 `STEP_LIMIT_REACHED`。
 
-模型请求工具时，`step.toolResults()` 按原调用 ID 和顺序提供结构化结果，整组回填后才发送下一次请求。当前公共入口没有注册工具，未提供的工具只返回 `ToolResult.Denied` 与公开码 `TOOL_NOT_AVAILABLE`。循环测试用包内假工具验证成功与拒绝，不会执行外部操作。
+模型请求工具时，`step.toolResults()` 按原调用 ID 和顺序提供结构化结果，整组回填后才发送下一次请求。当前公共入口默认不向模型开放已注册的工具。缺少授权时返回 `ToolResult.Denied` 与公开码 `TOOL_NOT_AVAILABLE`。循环测试用包内假工具验证成功与拒绝，不会执行外部操作。
 
 从仓库根目录运行 `mvn -f nonchain-parent/pom.xml -pl :nonchain-agent -am clean test`。参见[定义与快照](src/test/java/io/github/nondirectional/nonchain/agent/RunDefinitionTest.java)、[单轮边界](src/test/java/io/github/nondirectional/nonchain/agent/SingleStepTest.java)、[并发隔离](src/test/java/io/github/nondirectional/nonchain/agent/RunIsolationTest.java)、[多轮与工具](src/test/java/io/github/nondirectional/nonchain/agent/RunLoopTest.java)和[终态测试](src/test/java/io/github/nondirectional/nonchain/agent/RunTerminationTest.java)。工具授权和会话存储的进度见[路线图](../docs/overview/refactor-1.0.md)。
