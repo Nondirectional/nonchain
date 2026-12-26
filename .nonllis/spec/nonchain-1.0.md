@@ -42,3 +42,11 @@ mvn clean verify
 修改依赖或版本时再按[独立应用说明](../../examples/model-only/README.md#在仓库外使用)验证本地安装与仓库外消费。应用不继承库的父 POM，导入 BOM 后声明无版本的 `nonchain-model`。多模块项目在仓库内编译成功，仍可能漏装消费方需要的父 POM 或 BOM。
 
 核对 `dependency:tree -Dscope=runtime`。仓库内只允许 `model → core`，不能通过传递依赖引入 Agent、适配器或测试库。新增外部运行库时评估其用途和传递依赖，保留消费应用的 Maven Enforcer 检查。
+
+Maven 可以从传递依赖中找到类，单看 POM 会漏掉源码对下层类型的直接引用。例如 Testkit 调用 `request.cancellation().throwIfCancelled()` 时会直接引用 core 的类型。改用 `request.throwIfCancelled()` 保持同样的实时检查。改动模块边界后也要检查编译产物。
+
+```sh
+jdeps -s -cp nonchain-model/target/classes:nonchain-core/target/classes nonchain-testkit/target/classes
+```
+
+上述命令应只列出 `java.base` 和模型模块。用[离线脚本](../../nonchain-testkit/README.md)编写上层测试时，每次分发占用一步。等待调用结束后再断言事件顺序、工具调用次数以及脚本是否用完。

@@ -42,6 +42,11 @@ public record ModelRequest(List<Message> messages, List<ToolSchema> tools, Doubl
         return builder().messages(List.of(Message.user(input))).build();
     }
 
+    /** Check the current signal, including changes made while preparing a provider request. */
+    public void throwIfCancelled() {
+        cancellation.throwIfCancelled();
+    }
+
     public Builder toBuilder() {
         return builder().messages(messages).tools(tools).temperature(temperature)
                 .maxOutputTokens(maxOutputTokens).topP(topP).outputSchema(outputSchema)

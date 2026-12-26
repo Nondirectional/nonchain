@@ -28,7 +28,7 @@ public abstract class AbstractChatModel implements ChatModel {
 
     @Override
     public final ModelRequest prepare(ModelRequest request) {
-        request.cancellation().throwIfCancelled();
+        request.throwIfCancelled();
         var resolved = request.resolve(config);
         var normalized = normalizeMessages(resolved.messages());
         if (normalized != resolved.messages()) {
@@ -38,7 +38,7 @@ public abstract class AbstractChatModel implements ChatModel {
             capabilities().require(MULTIPLE_SYSTEM_MESSAGES);
         }
         checkToolSequence(resolved.messages());
-        resolved.cancellation().throwIfCancelled();
+        resolved.throwIfCancelled();
         return resolved;
     }
 
@@ -77,7 +77,7 @@ public abstract class AbstractChatModel implements ChatModel {
         capabilities().require(STREAMING);
         var prepared = prepare(request);
         return Objects.requireNonNull(doStream(prepared, delta -> {
-            prepared.cancellation().throwIfCancelled();
+            prepared.throwIfCancelled();
             listener.accept(Objects.requireNonNull(delta, "delta"));
         }), "model response");
     }
