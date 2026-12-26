@@ -31,17 +31,24 @@ interface ToolDispatcher {
         ToolResult execute() throws Exception;
     }
 
-    record Snapshot(List<ToolSchema> schemas, Factory factory) {
+    record Snapshot(List<ToolSchema> schemas, Factory factory, int parallelism) {
         public Snapshot {
             schemas = List.copyOf(schemas);
             Objects.requireNonNull(factory, "factory");
+            if (parallelism < 1) {
+                throw new IllegalArgumentException("Tool concurrency limit must be positive");
+            }
         }
 
         Snapshot(List<ToolSchema> schemas, Function<ToolCall, ToolResult> handler) {
-            this(schemas, (run, call) -> (Action) () -> handler.apply(call));
+            this(schemas, (run, call) -> (Action) () -> handler.apply(call), 1);
         }
 
         List<ToolAction> execute(Run run, int step, long modelSpan, List<ToolCall> calls) {
+            if (parallelism > 1 && calls.size() > 1) {
+                return ParallelTools.execute(run, calls.size(), parallelism,
+                        index -> executeOne(run, step, modelSpan, index + 1, calls.get(index)));
+            }
             var actions = new ArrayList<ToolAction>(calls.size());
             for (var call : calls) {
                 actions.add(executeOne(run, step, modelSpan, actions.size() + 1, call));
@@ -52,7 +59,7 @@ interface ToolDispatcher {
         @SuppressWarnings("removal")
         ToolAction executeOne(Run run, int step, long modelSpan, int position, ToolCall call) {
             run.observeCancellation();
-            if (run.signalFailure() != null) {
+            if (run.control.workersFailed()) {
                 return new ToolAction(call.id(), new ToolResult.Failed());
             }
             boolean started = false;
@@ -78,6 +85,10 @@ interface ToolDispatcher {
                 }
                 if (result instanceof ToolResult.Cancelled) {
                     run.control.cancel();
+                    if (run.control.workersFailed()) {
+                        // A peer can observe a broken host signal as a cooperative stop.
+                        result = new ToolResult.Failed();
+                    }
                 } else {
                     run.observeCancellation();
                 }
@@ -114,6 +125,6 @@ interface ToolDispatcher {
         if (run.observeCancellation()) {
             return new ToolResult.Cancelled();
         }
-        return run.signalFailure() == null ? null : new ToolResult.Failed();
+        return run.control.workersFailed() ? new ToolResult.Failed() : null;
     }
 }

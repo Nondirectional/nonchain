@@ -344,4 +344,38 @@ class RunEventsTest {
         assertEquals(1, events.stream().filter(RunEvent.ToolStarted.class::isInstance).count());
         assertEquals(1, events.stream().filter(RunEvent.ToolFinished.class::isInstance).count());
     }
+
+    @Test
+    void brokenSignalFirstReadByAnAdapterIsFailureEvenWhenTheAdapterStopsCooperatively() {
+        for (boolean streaming : List.of(false, true)) {
+            var broken = new AtomicBoolean();
+            var signalError = new IllegalStateException("private-host-signal");
+            var model = ScriptedChatModel.builder().respond(call -> {
+                broken.set(true);
+                call.request().throwIfCancelled();
+                return DONE;
+            }).build();
+            var events = new ArrayList<RunEvent>();
+            var errors = new ArrayList<RuntimeException>();
+            var request = input().onEvent(events::add).cancellation(() -> {
+                if (broken.getAndSet(false)) {
+                    throw signalError;
+                }
+                return false;
+            });
+            if (streaming) {
+                request.onText(ignored -> {});
+            }
+            try (var app = AgentRuntime.builder().diagnostics((id, e) -> errors.add(e)).build()) {
+                var result = app.run(spec(model), request.build());
+                assertEquals(RunStatus.FAILED, result.status());
+                assertTrue(result.steps().isEmpty());
+                assertEquals(List.of(signalError), errors);
+                assertTrue(events.contains(new RunEvent.ModelFailed(result.runId(), 1, false)));
+                assertEquals(new RunEvent.Terminal(result.runId(), RunStatus.FAILED, 0), events.getLast());
+                assertFalse(events.toString().contains("private-"));
+                model.assertExhausted();
+            }
+        }
+    }
 }

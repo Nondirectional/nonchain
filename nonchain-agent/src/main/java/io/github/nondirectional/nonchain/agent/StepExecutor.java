@@ -39,7 +39,8 @@ final class StepExecutor {
                 run.observeCancellation();
                 span.modelResponse(request, prepared.messages().size(), response, streaming);
             } catch (RuntimeException | Error failure) {
-                boolean cancelled = failure instanceof CancellationException || run.observeCancellation();
+                boolean cancelled = (failure instanceof CancellationException || run.observeCancellation())
+                        && run.signalFailure() == null;
                 if (cancelled) {
                     run.control.cancel();
                     span.cancelled();

@@ -76,7 +76,7 @@ model.assertExhausted();
 - `steer("改为下午出发")` 返回 `true` 表示已接收。运行会将消息作为用户输入，按先后顺序放在完整工具结果组之后。模型已在回答时，新增内容会触发下一轮。取消、调用配额、步数上限和失败仍能阻止该轮发送。
 - `cancel()` 首次受理时返回 `true`。它和请求上的外部取消信号都能阻止启动下一步。正在执行的调用需要主动检查信号，忽略信号的宿主代码可能让 `await()` 继续等待。取消已受理或运行已进入结束阶段时，取消和转向都返回 `false`。
 
-模型或工具返回时，运行时会先检查取消信号，再交付录制策略和完成事件。信号随后复位也不会重新开放运行。若此时读取信号抛出一般运行时异常，保留已完成的响应、用量与工具结果，未执行的同组动作按调用 ID 回填 `ToolResult.Failed`，整次运行以 `FAILED` 结束。宿主应检查逐项结果，避免重复执行已成功的外部操作。
+模型或工具返回时，运行时会先检查取消信号，再交付录制策略和完成事件。信号随后复位也不会重新开放运行。如果模型、工具或运行线程读取宿主信号时遇到一般运行时异常，框架会记住这次故障，保留已完成的响应、用量与工具结果，并通过 `context.cancellation()` 通知其他在途工具协作停止。因信号异常停止或尚未执行的同组动作按调用 ID 回填 `ToolResult.Failed`，整次运行以 `FAILED` 结束。宿主应检查逐项结果，避免重复执行已成功的外部操作。
 
 更多边界见[句柄与竞态测试](src/test/java/io/github/nondirectional/nonchain/agent/RunHandleTest.java)。
 
@@ -248,6 +248,34 @@ model.assertExhausted();
 
 参见[工具参数测试](src/test/java/io/github/nondirectional/nonchain/agent/ToolArgumentsTest.java)、[拦截链测试](src/test/java/io/github/nondirectional/nonchain/agent/ToolInterceptorsTest.java)和[结果类型测试](src/test/java/io/github/nondirectional/nonchain/agent/ToolResultTest.java)。
 
+## 同一轮并行调用工具
+
+`maxParallelTools` 默认是 1，工具在推进本次运行的线程中按顺序执行。多项查询彼此独立时，可以设置每轮的并发上限。一个调用结束就可以开始下一项。无论完成顺序如何，`Step` 和下一次模型请求都按原调用 ID 一一配对。
+
+```java
+record City(String name) {}
+var weather = Tool.define("weather", "查询天气", City.class, String.class,
+    (context, city) -> city.name() + "晴");
+var model = ScriptedChatModel.of(ModelResponse.tools(List.of(
+    new ToolCall("a", "weather", "{\"name\":\"杭州\"}"),
+    new ToolCall("b", "weather", "{\"name\":\"宁波\"}"))), ModelResponse.text("两地晴"));
+var bot = AgentSpec.builder().name("travel").model(model).tools(weather).build();
+var input = RunRequest.builder().identity(new RunIdentity("org", "alice"))
+    .sessionId("trip").input("杭州和宁波天气如何").build();
+try (var app = AgentRuntime.builder().authorization(a -> a.toolName().equals("weather"))
+        .maxParallelTools(2).build()) {
+    var result = app.run(bot, input);
+    System.out.println(result.steps().getFirst().toolResults().stream().map(ToolAction::callId).toList());
+}
+```
+
+输出为 `[a, b]`。上限按每次运行的一组调用计算。多项并行时，每项使用独立的虚拟线程，不占用宿主提供的运行线程池，也不继承调用方的线程变量。准备、授权、拦截、处理器和录制策略都可能并发执行。请使用本次调用的 `ToolContext`，让共享资源支持并发访问。相互依赖的操作应串行执行。
+
+- 每项开始时重新检查取消和权限。单项拒绝或普通失败不会取消其余调用。取消后停止发起新的业务操作，等待已开始的处理器协作退出，再交付完整步骤和终态。处理器应检查 `context.cancellation()`，不能等待当前运行的句柄。
+- 工具进度按原位置关联。不同位置的事件可以交错。一个订阅仍按发布顺序逐条消费，补发或排队的事件不借用当前工具的追踪标识。需要在执行前做决定时，请使用授权策略或前置拦截器。
+
+参见[并行调用测试](src/test/java/io/github/nondirectional/nonchain/agent/ParallelToolsTest.java)。
+
 ## 运行时的边界
 
 - `AgentSpec.name` 是稳定的 Agent 标识。同一个租户、用户和会话下，需要分开保存历史的 Agent 应使用不同名称。默认普通步数 10，收尾额度 3，设为 0 可禁用收尾。
@@ -271,4 +299,4 @@ model.assertExhausted();
 
 模型请求工具时，`step.toolResults()` 按原调用 ID 和顺序提供结构化结果，整组回填后才发送下一次请求。缺少授权时返回 `ToolResult.Denied` 与公开码 `TOOL_NOT_AVAILABLE`。成功的字符串直接回填，其他允许的业务值以 JSON 回填。
 
-从仓库根目录运行 `mvn -f nonchain-parent/pom.xml -pl :nonchain-agent -am clean test`。参见[定义与快照](src/test/java/io/github/nondirectional/nonchain/agent/RunDefinitionTest.java)、[单轮边界](src/test/java/io/github/nondirectional/nonchain/agent/SingleStepTest.java)、[并发隔离](src/test/java/io/github/nondirectional/nonchain/agent/RunIsolationTest.java)、[多轮与工具](src/test/java/io/github/nondirectional/nonchain/agent/RunLoopTest.java)和[终态测试](src/test/java/io/github/nondirectional/nonchain/agent/RunTerminationTest.java)。并行调度和会话存储的进度见[路线图](../docs/overview/refactor-1.0.md)。
+从仓库根目录运行 `mvn -f nonchain-parent/pom.xml -pl :nonchain-agent -am clean test`。参见[定义与快照](src/test/java/io/github/nondirectional/nonchain/agent/RunDefinitionTest.java)、[单轮边界](src/test/java/io/github/nondirectional/nonchain/agent/SingleStepTest.java)、[并发隔离](src/test/java/io/github/nondirectional/nonchain/agent/RunIsolationTest.java)、[多轮与工具](src/test/java/io/github/nondirectional/nonchain/agent/RunLoopTest.java)和[终态测试](src/test/java/io/github/nondirectional/nonchain/agent/RunTerminationTest.java)。会话存储的进度见[路线图](../docs/overview/refactor-1.0.md)。

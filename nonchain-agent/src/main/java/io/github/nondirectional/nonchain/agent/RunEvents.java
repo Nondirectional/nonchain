@@ -18,7 +18,7 @@ final class RunEvents {
                 listeners.add(cursor);
             }
         }
-        cursor.drain();
+        cursor.drain(null);
         return cursor;
     }
 
@@ -35,7 +35,7 @@ final class RunEvents {
                 listeners.clear();
             }
         }
-        recipients.forEach(Cursor::drain);
+        recipients.forEach(cursor -> cursor.drain(event));
     }
 
     private final class Cursor implements RunHandle.Subscription {
@@ -47,7 +47,7 @@ final class RunEvents {
             this.listener = listener;
         }
 
-        void drain() {
+        void drain(RunEvent publishing) {
             synchronized (RunEvents.this) {
                 if (delivering || listener == null) {
                     return;
@@ -68,7 +68,9 @@ final class RunEvents {
                     callback = listener;
                     event = history.get(next++);
                 }
-                var hidden = TraceScope.hideForeign(event.runId());
+                // This cursor can drain a sibling's queued event on the current tool's thread.
+                // Only the notification being published here can use the local span.
+                var hidden = event == publishing ? TraceScope.hideForeign(event.runId()) : new TraceScope(null);
                 try (hidden) {
                     Observers.deliver(() -> callback.accept(event));
                 }

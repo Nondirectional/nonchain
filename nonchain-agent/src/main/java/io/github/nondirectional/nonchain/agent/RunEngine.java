@@ -32,13 +32,13 @@ final class RunEngine {
     private RunResult outcome(Run run) {
         try {
             return advance(run);
-        } catch (CancellationException cancelled) {
-            return run.state.finish(run.id, RunStatus.CANCELLED);
         } catch (RuntimeException failure) {
-            if (run.observeCancellation()) {
+            boolean stopped = failure instanceof CancellationException || run.observeCancellation();
+            var signalFailure = run.signalFailure();
+            if (stopped && signalFailure == null) {
                 return run.state.finish(run.id, RunStatus.CANCELLED);
             }
-            diagnose(run, failure);
+            diagnose(run, signalFailure == null ? failure : signalFailure);
             return run.state.fail(run.id, RunFailure.MODEL_ERROR);
         }
     }

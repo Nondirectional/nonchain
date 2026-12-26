@@ -4,9 +4,6 @@ import io.github.nondirectional.nonchain.core.CancellationToken;
 import io.github.nondirectional.nonchain.core.RunId;
 import io.github.nondirectional.nonchain.model.ModelDelta;
 
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.atomic.AtomicReference;
-
 /** Execution-local scope. Never installed in a thread local or retained by a shared definition. */
 final class Run {
     final RunControl control = new RunControl();
@@ -18,7 +15,6 @@ final class Run {
     final RunRecorder recorder;
     final CancellationToken cancellation;
     private final Runnable releaseSlot;
-    private final AtomicReference<RuntimeException> signalFailure = new AtomicReference<>();
 
     Run(AgentSpec spec, RunRequest request, Session session) {
         this(spec, request, session, Telemetry.off(), null);
@@ -34,32 +30,20 @@ final class Run {
         state = new RunState(spec, request, session);
         recorder = new RunRecorder(id, session.key(), telemetry, request.allowContentRecording());
         this.releaseSlot = releaseSlot;
-        cancellation = releaseSlot == null ? request.cancellation() : control.combine(request.cancellation());
+        cancellation = control.combine(request.cancellation());
         control.events.subscribe(request.events());
     }
 
     /** Decide before observers run. A reset of the host's signal cannot reopen this run. */
     boolean observeCancellation() {
-        if (control.cancelled() || signalFailure.get() != null) {
-            return control.cancelled();
-        }
-        var hidden = TraceScope.hideForeign(id);
-        try (hidden) {
-            if (cancellation.isCancelled()) {
-                control.cancel();
-            }
-        } catch (CancellationException cancelled) {
+        if (cancellation.isCancelled()) {
             control.cancel();
-        } catch (RuntimeException failure) {
-            // Keep a successful response or action. Stop new work and report the failure after recording the step.
-            signalFailure.compareAndSet(null, failure);
-            control.closeControls();
         }
         return control.cancelled();
     }
 
     RuntimeException signalFailure() {
-        return signalFailure.get();
+        return control.signalFailure();
     }
 
     void emit(RunEvent event) {

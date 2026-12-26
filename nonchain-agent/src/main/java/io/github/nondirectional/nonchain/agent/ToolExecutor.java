@@ -13,13 +13,15 @@ import java.util.function.Predicate;
 final class ToolExecutor implements ToolDispatcher {
     private static final ToolResult.Denied INVALID_TARGET =
             new ToolResult.Denied(ToolResult.DenialCode.TOOL_TARGET_NOT_ALLOWED);
+    private final int parallelism;
     private final ToolAuthorization policy;
     private final Consumer<ToolAccess> onAttempt;
     private final List<Predicate<ToolAccess>> before;
     private final List<BiFunction<ToolAccess, ToolResult.Executed, ToolResult.Executed>> after;
 
     ToolExecutor(ToolAuthorization policy, Consumer<ToolAccess> onAttempt, List<Predicate<ToolAccess>> before,
-                 List<BiFunction<ToolAccess, ToolResult.Executed, ToolResult.Executed>> after) {
+                 List<BiFunction<ToolAccess, ToolResult.Executed, ToolResult.Executed>> after, int parallelism) {
+        this.parallelism = parallelism;
         this.policy = policy;
         this.onAttempt = onAttempt;
         this.before = List.copyOf(before);
@@ -30,7 +32,7 @@ final class ToolExecutor implements ToolDispatcher {
     public Snapshot discover(Run run) {
         var discovery = ToolDiscovery.collect(run, policy);
         return new Snapshot(discovery.schemas(), (owner, call) -> owner == run
-                ? prepare(run, call, discovery.entries().get(call.name())) : new Stop(UNAVAILABLE));
+                ? prepare(run, call, discovery.entries().get(call.name())) : new Stop(UNAVAILABLE), parallelism);
     }
 
     private Prepared prepare(Run run, ToolCall call, ToolDiscovery.Entry entry) {

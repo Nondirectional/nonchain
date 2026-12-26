@@ -22,7 +22,8 @@ public final class AgentRuntime implements AutoCloseable {
     private volatile boolean closed;
 
     private AgentRuntime(Builder builder) {
-        var tools = new ToolExecutor(builder.authorization, builder.onToolAttempt, builder.before, builder.after);
+        var tools = new ToolExecutor(builder.authorization, builder.onToolAttempt, builder.before, builder.after,
+                builder.maxParallelTools);
         engine = new RunEngine(tools, builder.diagnostics);
         telemetry = builder.telemetry;
         executor = builder.executor;
@@ -104,6 +105,7 @@ public final class AgentRuntime implements AutoCloseable {
         private Telemetry telemetry = Telemetry.off();
         private Executor executor = command -> Thread.ofVirtual().inheritInheritableThreadLocals(false).start(command);
         private int maxConcurrentAsyncRuns = 128;
+        private int maxParallelTools = 1;
         private ToolAuthorization authorization = access -> false;
         private Consumer<ToolAccess> onToolAttempt = access -> {};
         private final List<Predicate<ToolAccess>> before = new ArrayList<>();
@@ -126,6 +128,18 @@ public final class AgentRuntime implements AutoCloseable {
                 throw new IllegalArgumentException("Asynchronous run limit must be positive");
             }
             maxConcurrentAsyncRuns = value;
+            return this;
+        }
+
+        /**
+         * Limit concurrent actions per tool group. Default 1 runs in model order on the run's thread.
+         * Parallel actions use independent virtual threads and require thread-safe handlers and callbacks.
+         */
+        public Builder maxParallelTools(int value) {
+            if (value < 1) {
+                throw new IllegalArgumentException("Tool concurrency limit must be positive");
+            }
+            maxParallelTools = value;
             return this;
         }
 
