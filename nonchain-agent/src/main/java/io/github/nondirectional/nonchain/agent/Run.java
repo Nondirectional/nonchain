@@ -11,6 +11,9 @@ final class Run {
     final RunId id = control.id;
     final AgentSpec spec;
     final RunRequest request;
+    final ContextProvider contextProvider;
+    final boolean privateContext;
+    ContextSnapshot context = ContextSnapshot.empty();
     Session session;
     final RunState state;
     final RunRecorder recorder;
@@ -23,11 +26,19 @@ final class Run {
     }
 
     Run(AgentSpec spec, RunRequest request, Session session, Telemetry telemetry, Runnable releaseSlot) {
+        this(spec, request, session, telemetry, releaseSlot, null);
+    }
+
+    Run(AgentSpec spec, RunRequest request, Session session, Telemetry telemetry, Runnable releaseSlot,
+        ContextProvider contextProvider) {
+        this.contextProvider = contextProvider;
+        privateContext = contextProvider != null || request.privateContext();
         this.spec = spec;
         this.request = request;
         this.session = owned(SessionKey.of(spec, request), session);
-        state = new RunState(spec, request, this.session);
-        recorder = new RunRecorder(id, this.session.key(), telemetry, request.allowContentRecording());
+        state = new RunState(spec, request);
+        recorder = new RunRecorder(id, this.session.key(), telemetry,
+                !privateContext && request.allowContentRecording());
         this.releaseSlot = releaseSlot;
         cancellation = control.combine(request.cancellation());
         workerCancellation = control.workerSignal(request.cancellation());
@@ -37,7 +48,6 @@ final class Run {
     /** Only the driver may replace the initial snapshot, before admitting any step. */
     void load(SessionStore store) {
         session = owned(session.key(), store.load(session.key()));
-        state.initialize(spec, request, session);
     }
 
     private static Session owned(SessionKey key, Session snapshot) {

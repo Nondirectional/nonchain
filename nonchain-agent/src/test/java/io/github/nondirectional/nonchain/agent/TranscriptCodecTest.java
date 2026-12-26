@@ -177,4 +177,22 @@ class TranscriptCodecTest {
             assertRoundTrip(history);
         }
     }
+
+    @Test
+    void notificationsAndLegacyVisibilityFlagsCannotTurnIntoStoredInteractions() {
+        var visible = Message.user("visible");
+        var encoded = TranscriptCodec.encodeMessage(visible);
+        assertFalse(encoded.contains("llmVisible"));
+        assertFalse(encoded.contains("kind"));
+        assertEquals(visible, TranscriptCodec.decodeMessage(encoded));
+        for (boolean flag : List.of(true, false)) {
+            rejectMessage(encoded.substring(0, encoded.length() - 1) + ",\"llmVisible\":" + flag + "}");
+        }
+        rejectMessage("{\"version\":1,\"role\":\"note\",\"content\":\"private-note\",\"kind\":\"status\","
+                + "\"llmVisible\":false,\"toolCalls\":[null],\"contentParts\":[null]}");
+        rejectMessage("{\"version\":1,\"role\":\"note\",\"content\":\"private-note\"}");
+        rejectMessage("{\"version\":1,\"role\":\"user\",\"content\":\"hidden\",\"kind\":\"status\"}");
+        var entries = new Transcript(List.of(visible));
+        assertEquals(entries, TranscriptCodec.decode(TranscriptCodec.encode(entries)));
+    }
 }

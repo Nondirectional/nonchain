@@ -332,7 +332,7 @@ try (var app = AgentRuntime.builder().authorization(a -> a.toolName().equals("br
 - 每轮先决定可见性。执行时检查空参数、当前发现权限和本次调用权限。未发现或加载前已被拒绝的调用只返回相应公开码，正文读取次数为零。若在加载期间撤权，读取可能已经发生。框架会在供应者返回时复核权限与取消状态，丢弃不再获准的正文。空正文或普通加载异常得到 `ToolResult.Failed`。Skill 跳过普通工具的准备回调和前后置拦截器。
 - 每个成功调用都在原 ID 上确认已加载，正文不进入回执。并行调用全部结束后，框架按原位置发布 `SkillActivated`，事件只含运行 ID、步骤号和位置。同一订阅按发布顺序串行交付，回调线程可以变化。
 - 指令只加入当前运行的模型请求，位于整组工具结果之后、后续转向或收尾指令之前。默认用系统角色，配置和模型声明都须支持多条系统消息。任一处不支持时用带 `[Framework System Instruction]` 边界的用户消息。显式调用 `brief.asUserMessage()` 则使用 `[Skill: brief]` 边界。
-- 后续每轮在组装和发送前继续核对发现权限和原调用权限，失去权限的指令会被移除。若模型准备请求时撤权，或撤回本次注入依赖的多系统消息能力，框架会停止分发该副本。自动注入的正文不会作为用户或系统消息交给录制策略。模型仍可能在生成的回答中引用它，宿主应为回答选择适当的展示和录制策略。
+- 后续每轮在组装和发送前继续核对发现权限和原调用权限，失去权限的指令会被移除。模型准备和发送前，运行时都会在 Skill 权限检查之间读取两处模型能力声明，任一检查发现撤权都会阻止交付失效的副本。宿主若需要让撤权与在途调用原子互斥，还须在模型服务端控制访问。自动注入的正文不会作为用户或系统消息交给录制策略。模型仍可能在生成的回答中引用它，宿主应为回答选择适当的展示和录制策略。
 
 参见[定义校验](src/test/java/io/github/nondirectional/nonchain/agent/SkillDefinitionTest.java)、[发现与命名](src/test/java/io/github/nondirectional/nonchain/agent/SkillDiscoveryTest.java)、[混合调用与指令顺序](src/test/java/io/github/nondirectional/nonchain/agent/SkillActivationTest.java)和[撤权与隐私](src/test/java/io/github/nondirectional/nonchain/agent/SkillAuthorizationTest.java)。
 
@@ -368,6 +368,36 @@ try (var runtime = AgentRuntime.builder().sessionStore(store).build()) {
 - 旧版本写入以 `FAILED` 和 `SESSION_CONFLICT` 结束，未写入本次批次。
 - 版本耗尽、存储异常或回执版本不符时返回 `SESSION_WRITE_ERROR`。如果存储已提交而回执丢失，原始操作可能已生效。先按会话和运行记录核对实际结果，框架不会自动重试。
 - 超限、取消和未正常结束的回复不追加会话。已生成的正文、步骤和用量仍可从结果核查。参见[并发与提交测试](src/test/java/io/github/nondirectional/nonchain/agent/SessionCommitTest.java)。
+
+## 每次运行加载一次动态资料
+
+在运行时配置 `contextProvider`。加载器用宿主核实的 `RunContext` 获得运行 ID、身份、会话键、取消信号和类型化资源。共享加载器须支持并发，每次运行独立返回一份 `ContextSnapshot`。下面的例子用同一会话提出两个问题，第二次更新参考资料，历史只保留两次问答。
+
+```java
+var preference = ResourceKey.of("preference", String.class);
+var model = ScriptedChatModel.of(ModelResponse.text("绿茶"), ModelResponse.text("咖啡"));
+var spec = AgentSpec.builder().name("desk").model(model).instructions("简短回答").build();
+var identity = new RunIdentity("team", "alice");
+var sessions = new InMemorySessionStore();
+try (var app = AgentRuntime.builder().sessionStore(sessions)
+        .contextProvider(host -> ContextSnapshot.of("只按用户已确认的偏好作答",
+            List.of(host.require(preference)))).build()) {
+    for (var value : List.of("绿茶", "咖啡")) {
+        var request = RunRequest.builder().identity(identity).sessionId("home")
+            .resource(preference, value).input("我喜欢什么？").build();
+        System.out.println(app.run(spec, request).output());
+    }
+    System.out.println(sessions.load(new SessionKey(identity, "desk", "home")).transcript().entries().size());
+}
+```
+
+脚本模型依次回答 `绿茶`、`咖啡`，最后输出 `4`。工具和模型主动复述资料时，复述部分属于真实交互，会按会话策略保存。宿主应限制资料的加载、使用与后续读取。
+
+- 运行获准、调用额度充足且会话可用后，先检查模型配置和公开能力是否同时支持 `PRIVATE_CONTEXT`，流式还须支持 `STREAMING`。不支持时零加载、零发送。加载器应返回有效快照，没有资料时用 `ContextSnapshot.empty()`。空值和读取异常以 `CONTEXT_LOAD_ERROR` 结束。
+- 第一个参数只放平台控制的指令。用户文件、偏好与检索结果放在第二个参数中，相关性高的排在前面。每轮保留平台规则和 Agent 指令的优先级，模型不能接收多条系统消息时按此顺序合并。参考资料用独立用户消息中的 JSON 字符串数组传递。接下来依次是会话历史与本次交互，Skill 指令只在完整工具组之后插入。消息中的角色标记不会授予工具权限。
+- 即使快照为空，启用提供器的整次运行也按私密请求处理。禁止原始诊断、Trace 正文录制与适配器的请求和响应观察器。显式授权的 `onText`、`onThinking` 和 `onNotice` 仍可用。模型准备阶段只允许在本次原始用户输入内部规范化文本或图片。可信指令与参考资料、历史、工具组、Skill、转向和收尾消息都要保留原内容和位置。准备或调用阶段抛出的普通异常以 `MODEL_ERROR` 结束。UI 通知不写入交互或可回放的进度事件。
+
+参见[资料加载与撤权](src/test/java/io/github/nondirectional/nonchain/agent/ContextProviderTest.java)、[每轮组装与历史](src/test/java/io/github/nondirectional/nonchain/agent/ContextAssemblyTest.java)和[本地兼容端点的错误回归](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderPrivacyTest.java)。
 
 ## 持久化交互
 
@@ -405,7 +435,7 @@ System.out.println(TranscriptCodec.decode(json).equals(transcript));
 | `STEP_LIMIT_REACHED` | 仍需下一步，普通轮次和收尾轮次已经用完 |
 | `BUDGET_EXCEEDED` | 本次请求的 `modelCallBudget` 次数配额已耗尽，0 表示零发送 |
 | `CANCELLED` | 取消信号生效，后续步骤不再启动 |
-| `FAILED` | 会话读写、外部操作记录或模型调用异常，外部操作结果未知，或模型未正常停止 |
+| `FAILED` | 会话读写、动态资料加载、外部操作记录或模型调用异常，外部操作结果未知，或模型未正常停止 |
 
 普通轮次结束且仍需继续时，只在第一轮收尾前追加一次收尾提示。调用配额包括收尾轮，和上下文 Token 预算分开计算。步数和调用配额同时耗尽时返回 `STEP_LIMIT_REACHED`。
 

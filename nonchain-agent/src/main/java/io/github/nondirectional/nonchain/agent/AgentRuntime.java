@@ -17,6 +17,7 @@ import java.util.function.Predicate;
 public final class AgentRuntime implements AutoCloseable {
     private final RunEngine engine;
     private final Telemetry telemetry;
+    private final ContextProvider contextProvider;
     private final Executor executor;
     private final Semaphore asyncSlots;
     private volatile boolean closed;
@@ -26,6 +27,7 @@ public final class AgentRuntime implements AutoCloseable {
                 builder.maxParallelTools, builder.effectRecorder);
         engine = new RunEngine(tools, builder.diagnostics, builder.sessions);
         telemetry = builder.telemetry;
+        contextProvider = builder.contextProvider;
         executor = builder.executor;
         asyncSlots = new Semaphore(builder.maxConcurrentAsyncRuns);
     }
@@ -97,12 +99,14 @@ public final class AgentRuntime implements AutoCloseable {
     private Run createRun(AgentSpec spec, RunRequest request, Runnable releaseSlot) {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(request, "request");
-        return new Run(spec, request, Session.empty(SessionKey.of(spec, request)), telemetry, releaseSlot);
+        return new Run(spec, request, Session.empty(SessionKey.of(spec, request)), telemetry, releaseSlot,
+                contextProvider);
     }
 
     public static final class Builder {
         private BiConsumer<RunId, RuntimeException> diagnostics = (id, failure) -> {};
         private SessionStore sessions;
+        private ContextProvider contextProvider;
         private ToolEffectRecorder effectRecorder = (owner, effect) -> {};
         private Telemetry telemetry = Telemetry.off();
         private Executor executor = command -> Thread.ofVirtual().inheritInheritableThreadLocals(false).start(command);
@@ -181,6 +185,12 @@ public final class AgentRuntime implements AutoCloseable {
         /** Borrow a host-owned store for the authenticated session. The default has no shared history. */
         public Builder sessionStore(SessionStore value) {
             sessions = Objects.requireNonNull(value, "session store");
+            return this;
+        }
+
+        /** Load one private snapshot per run. This disables content recording and raw diagnostics. */
+        public Builder contextProvider(ContextProvider provider) {
+            contextProvider = Objects.requireNonNull(provider, "context provider");
             return this;
         }
 

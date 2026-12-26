@@ -153,6 +153,14 @@ for (var entry : source.entrySet()) {
 
 工具读取的一次性取消信号可能在处理器退出前就已消耗。第一次读到真实取消时要记住来源，避免误判为独立依赖的取消。模型的实时读取保留原契约。[单步测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SingleStepTest.java)中的模型临时读到真，再复位并返回正常答案，运行仍应正常完成。
 
+## 动态资料、可见上下文与私密输入
+
+配置 `ContextProvider` 后，创建运行时就按私密请求处理，不能等到资料成功返回后才关闭原始诊断和正文录制。这样前置会话读取失败与空资料快照也受保护。模型配置和实时声明都允许私密输入、运行获准且有调用额度时才加载一次。零调用配额时，窗口元数据读取的非致命异常不能改变配额耗尽的终态。用[资料测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ContextProviderTest.java)检查同名会话并发、相同身份两次加载刷新、双轮共用同一快照和零额度零读取。
+
+`RunState` 只跟踪本次运行。先在本轮工作副本按完整工具组插入 Skill，再拼接前缀和已加载历史。先加入可变长度的前缀会让 Skill 的位置偏移。用户可写资料以 JSON 字符串数组放在独立用户消息中，适配器准备结果只允许在本次原始用户输入内部规范化内容。单独比较系统消息和工具消息两组内容会漏掉跨组移动，单比角色也无法发现转向和收尾换位。[组装测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ContextAssemblyTest.java)同时检查历史工具组、转向和收尾，确认会话只新增真实交互。
+
+Skill 策略回调也可能撤回模型的私密、流式、工具或多系统消息能力。读取模型声明期间也可能反向撤销 Skill。交给 `prepare` 前和实际发送前都要在读取两处能力声明的前后复核授权。仅拦截发送仍可能把资料交给已经无权处理的准备函数。私密适配器还能从 JVM 接口抛出带正文的受检异常，须返回统一失败结果并保留终态和 Trace。用[本地兼容端点](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderPrivacyTest.java)分别接收同步和流式请求，在错误正文回显资料标记，核对适配器观察器、Agent 录制策略和诊断零调用，进度、Trace 和公开错误不含标记。
+
 ## 构建与消费验证
 
 ```sh

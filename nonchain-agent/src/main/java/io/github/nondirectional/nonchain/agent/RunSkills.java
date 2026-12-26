@@ -55,12 +55,14 @@ final class RunSkills {
         }
     }
 
-    ModelRequest inject(Run run, ModelRequest original, boolean multipleSystemMessages) {
+    void retainAuthorized(Run run, ModelRequest original) {
         active.removeIf(entry -> !entry.loaded.visible(original) || entry.loaded.permission.check(run) != null);
+    }
+
+    List<Message> inject(List<Message> base, boolean multipleSystemMessages) {
         if (active.isEmpty()) {
-            return original;
+            return base;
         }
-        var base = original.messages();
         var messages = new ArrayList<Message>(base.size() + active.size());
         int offset = 0;
         for (var entry : active) {
@@ -69,15 +71,15 @@ final class RunSkills {
             offset = entry.boundary;
         }
         messages.addAll(base.subList(offset, base.size()));
-        return original.toBuilder().messages(messages).build();
+        return List.copyOf(messages);
     }
 
     boolean hasSystemInstruction() {
         return active.stream().anyMatch(entry -> !entry.loaded.skill.userMessage());
     }
 
-    /** Preparation can run host code. Never dispatch an already assembled copy after revocation. */
-    void checkBeforeSend(Run run) {
+    /** Capability reads and preparation run host code. Do not hand off a stale copy after revocation. */
+    void checkAccess(Run run) {
         for (var entry : active) {
             if (entry.loaded.permission.check(run) != null) {
                 throw new IllegalStateException("Skill access changed during model preparation");

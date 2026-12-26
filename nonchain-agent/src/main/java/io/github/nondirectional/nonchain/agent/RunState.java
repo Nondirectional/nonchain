@@ -12,6 +12,8 @@ import java.util.OptionalLong;
 /** Owned by the thread advancing one run. Results receive a snapshot. */
 final class RunState {
     final RunEffects effects = new RunEffects();
+    private final String instructions;
+    // Only this run's interactions and temporary prompts. Prior conversations stay in the loaded Session.
     private final List<Message> messages = new ArrayList<>();
     private final List<Message> additions = new ArrayList<>();
     private final List<Step> steps = new ArrayList<>();
@@ -20,17 +22,8 @@ final class RunState {
     private String output = "";
     private StringBuilder inFlight;
 
-    RunState(AgentSpec spec, RunRequest request, Session session) {
-        initialize(spec, request, session);
-    }
-
-    void initialize(AgentSpec spec, RunRequest request, Session session) {
-        messages.clear();
-        additions.clear();
-        if (!spec.instructions().isBlank()) {
-            messages.add(Message.system(spec.instructions()));
-        }
-        messages.addAll(session.transcript().entries());
+    RunState(AgentSpec spec, RunRequest request) {
+        instructions = spec.instructions();
         interact(request.input());
     }
 
@@ -46,12 +39,11 @@ final class RunState {
 
     /** This request's recording permission does not apply to earlier conversations. */
     List<Message> recordable() {
-        var first = messages.getFirst();
-        if (first.role() != Message.Role.SYSTEM) {
+        if (instructions.isBlank()) {
             return additions();
         }
         var current = new ArrayList<Message>(additions.size() + 1);
-        current.add(first);
+        current.add(Message.system(instructions));
         current.addAll(additions);
         return List.copyOf(current);
     }

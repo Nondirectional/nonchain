@@ -19,10 +19,19 @@ final class StepExecutor {
         this.tools = tools;
     }
 
+    /** Reject an unsuitable model before accessing the host's private data source. */
+    static void checkContextSupport(Run run) {
+        var limits = Limits.read(run.spec.model(), run.state);
+        limits.require(ModelCapabilities.Feature.PRIVATE_CONTEXT);
+        if (run.request.streaming()) {
+            limits.require(ModelCapabilities.Feature.STREAMING);
+        }
+    }
+
     Step execute(Run run) {
         var snapshot = tools.discover(run);
         var request = ModelRequest.builder().messages(run.state.messages()).tools(snapshot.schemas())
-                .privateContext(run.request.privateContext()).cancellation(run.cancellation).build();
+                .privateContext(run.privateContext).cancellation(run.cancellation).build();
         var model = run.spec.model();
         boolean streaming = run.request.streaming();
         int number = run.state.completedSteps() + 1;
@@ -32,14 +41,13 @@ final class StepExecutor {
             run.emit(new RunEvent.ModelStarted(run.id, number));
             try {
                 var prepared = prepare(model, run, request, streaming);
-                run.skills.checkBeforeSend(run);
                 prepared.throwIfCancelled();
                 run.state.beginCall();
                 response = Objects.requireNonNull(streaming ? model.stream(prepared, run::delta)
                         : model.generate(prepared), "model response");
                 run.observeCancellation();
                 span.modelResponse(run.state, prepared.messages().size(), response, streaming);
-            } catch (RuntimeException | Error failure) {
+            } catch (Throwable failure) {
                 boolean cancelled = (failure instanceof CancellationException || run.observeCancellation())
                         && run.signalFailure() == null;
                 if (cancelled) {
@@ -58,10 +66,14 @@ final class StepExecutor {
     /** Both the initial request and the adapter's normalized input must fit the advertised capabilities. */
     private static ModelRequest prepare(ChatModel model, Run run, ModelRequest original, boolean streaming) {
         original.throwIfCancelled();
+        // Complete reauthorization before reading the limits that guard access to the private input.
+        run.skills.retainAuthorized(run, original);
         var before = Limits.read(model, run.state);
+        run.skills.checkAccess(run);
         var feature = ModelCapabilities.Feature.MULTIPLE_SYSTEM_MESSAGES;
         boolean multiple = before.config.capabilities().supports(feature) && before.published.supports(feature);
-        var request = run.skills.inject(run, original, multiple);
+        var context = ContextAssembler.assemble(run, original, multiple);
+        var request = original.toBuilder().messages(context.messages()).build();
         var resolved = before.resolve(request, streaming);
         resolved.throwIfCancelled();
         var prepared = model.prepare(resolved);
@@ -73,17 +85,27 @@ final class StepExecutor {
                 || !actions(prepared).equals(actions(request))) {
             throw new IllegalStateException("Model preparation changed the request scope");
         }
-        // Custom implementations can narrow either declaration between calls or while preparing input.
+        if (run.contextProvider != null) {
+            context.checkPrivateInput(prepared.messages());
+        }
+        // Recheck both model declarations between Skill checks. Either host callback can
+        // block while the other permission changes, in either direction.
+        run.skills.checkAccess(run);
         var after = Limits.read(model, run.state);
         if (!after.equals(before)) {
             after.resolve(request, streaming);
         }
         // A single Skill after a tool group also requires support for non-leading system messages.
-        if ((multiple && run.skills.hasSystemInstruction())
-                || prepared.messages().stream().filter(m -> m.role() == Message.Role.SYSTEM).limit(2).count() == 2) {
+        if ((multiple && run.skills.hasSystemInstruction()) || multipleSystems(request) || multipleSystems(prepared)) {
             after.require(feature);
         }
-        return after.resolve(prepared, streaming);
+        var checked = after.resolve(prepared, streaming);
+        run.skills.checkAccess(run);
+        return checked;
+    }
+
+    private static boolean multipleSystems(ModelRequest request) {
+        return request.messages().stream().filter(m -> m.role() == Message.Role.SYSTEM).limit(2).count() == 2;
     }
 
     private record Limits(ModelConfig config, ModelCapabilities published) {

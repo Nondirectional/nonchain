@@ -4,11 +4,11 @@
 
 | 来源模块 | 测试类 | 保留行为 | 主动变更 | 淘汰旧入口 | 方法总数 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `chain` | 52 | 325 | 158 | 10 | 493 |
+| `chain` | 52 | 324 | 159 | 10 | 493 |
 | `chain-document` | 18 | 99 | 2 | 0 | 101 |
 | `chain-mysql` | 2 | 12 | 5 | 0 | 17 |
 | `chain-postgres` | 2 | 12 | 5 | 0 | 17 |
-| **合计** | **74** | **448** | **170** | **10** | **628** |
+| **合计** | **74** | **447** | **171** | **10** | **628** |
 
 P3-01 将 `ToolRegistryTest.annotationListGeneratesArrayItemsNumber` 归为主动变更。旧版为 `List<Integer>` 生成的 `number` 允许小数，1.0 改用 `integer`，与实际绑定一致。`List<Double>` 的元素类型仍为 `number`。
 
@@ -17,6 +17,8 @@ P3-05 将 `AgentSkillTest.skillActivated_eventFired` 和 `ToolAuthorizationTest.
 P4-01 将 `InMemoryChatMemoryStoreTest.testReturnedMessagesAreCopies` 和 `MessageWindowChatMemoryTest.testMessagesReturnedIsCopy` 归为主动变更。1.0 返回不可变快照。需要编辑时先复制列表，修改副本不会改变存储。
 
 P4-02 将 `MessageSerializerTest` 中直接读取无版本用户消息、带工具的助手消息和工具回执的三项断言归为主动变更。新格式要求显式版本，拒绝猜测旧记录的可见性。角色、URL 图片引用、工具配对和原始参数仍可往返。
+
+P4-04 将 `AgentContextProviderTest.referenceRolesAreStructuralAndAuthorizationStillRejectsTheSimulatedCall` 归为主动变更。1.0 的 `RunRequest` 只接收用户输入。原来由调用者传入的两条系统消息改由受信的平台与 Agent 提供。两处模型能力声明都支持多系统消息时分别传入，否则按平台在先的顺序合并。用户可编辑资料仍只通过用户角色的 JSON 列表传递，伪造的角色和指令不能授予工具权限。
 
 `chain-example` 和 `chain-elasticsearch` 在这个基线没有执行的测试方法。`AdvancedFakeLlm`、`FakeRunLlm` 和 `TestText` 属于测试辅助代码，其中可复用的模型脚本由 P1-03 的 Testkit 承接。
 

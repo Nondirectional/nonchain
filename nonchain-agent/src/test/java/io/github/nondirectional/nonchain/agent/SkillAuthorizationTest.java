@@ -428,4 +428,72 @@ class SkillAuthorizationTest {
             model.assertExhausted();
         }
     }
+
+    @Test
+    void capabilityReadsCannotCarryRevokedInstructionsAcrossEitherModelBoundary() {
+        for (boolean beforePrepare : List.of(true, false)) {
+            for (boolean discovery : List.of(true, false)) {
+                for (boolean streaming : List.of(true, false)) {
+                    revokeWhileReadingModelCapabilities(beforePrepare, discovery, streaming);
+                }
+            }
+        }
+    }
+
+    private static void revokeWhileReadingModelCapabilities(boolean beforePrepare, boolean discovery, boolean streaming) {
+        var allowed = new AtomicBoolean(true);
+        var activated = new AtomicBoolean();
+        var reading = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        var prepares = new AtomicInteger();
+        var sends = new AtomicInteger();
+        var model = new ChatModel() {
+            @Override public ModelConfig config() {
+                return new ModelConfig("custom", ModelCapabilities.unknown(TOOLS, STREAMING, MULTIPLE_SYSTEM_MESSAGES));
+            }
+
+            @Override public ModelCapabilities capabilities() {
+                if (activated.get() && (beforePrepare || prepares.get() == 2)) {
+                    reading.countDown();
+                    waitFor(resume);
+                }
+                return config().capabilities();
+            }
+
+            @Override public ModelRequest prepare(ModelRequest input) {
+                prepares.incrementAndGet();
+                return input;
+            }
+
+            @Override public ModelResponse generate(ModelRequest input) {
+                return sends.incrementAndGet() == 1 ? MORE : ModelResponse.text("unexpected");
+            }
+
+            @Override public ModelResponse stream(ModelRequest input, Consumer<ModelDelta> listener) {
+                return generate(input);
+            }
+        };
+        var input = request().onEvent(event -> {
+            if (event instanceof RunEvent.SkillActivated) {
+                activated.set(true);
+            }
+        });
+        if (streaming) {
+            input.onText(ignored -> {});
+        }
+        try (var app = AgentRuntime.builder().authorization(a -> a.discovery() != discovery || allowed.get()).build()) {
+            var handle = app.start(spec(model, Skill.of("brief", "description", BODY)), input.build(), event -> {});
+            try {
+                waitFor(reading);
+                allowed.set(false);
+            } finally {
+                resume.countDown();
+            }
+            var result = handle.await();
+            assertEquals(1, sends.get());
+            assertEquals(beforePrepare ? 1 : 2, prepares.get());
+            assertEquals(RunFailure.MODEL_ERROR, result.failure().orElseThrow());
+            assertEquals(1, result.steps().size());
+        }
+    }
 }

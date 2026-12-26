@@ -2,6 +2,7 @@ package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.core.RunId;
 
+import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.function.BiConsumer;
 
@@ -35,10 +36,23 @@ final class RunEngine {
         }
     }
 
+    @SuppressWarnings("removal")
     private RunResult outcome(Run run) {
         try {
             return advance(run);
-        } catch (RuntimeException failure) {
+        } catch (VirtualMachineError | ThreadDeath fatal) {
+            throw fatal;
+        } catch (Error failure) {
+            // A synchronous adapter may attach private content to an assertion or linkage error.
+            if (!run.privateContext) {
+                throw failure;
+            }
+            return run.state.fail(run.id, RunFailure.WORKER_ERROR);
+        } catch (Throwable failure) {
+            // Adapters in other JVM languages can throw checked exceptions across the Java interface.
+            if (failure instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             boolean stopped = failure instanceof CancellationException || run.observeCancellation();
             var signalFailure = run.signalFailure();
             if (stopped && signalFailure == null) {
@@ -58,9 +72,15 @@ final class RunEngine {
         // StepExecutor reads fresh limits for dispatch. This observation never authorizes a call.
         try {
             state.contextWindow(run.spec.model().capabilities().contextWindow());
-        } catch (RuntimeException failure) {
+        } catch (VirtualMachineError | ThreadDeath fatal) {
+            throw fatal;
+        } catch (Throwable failure) {
             if (run.request.modelCallBudget() != 0) {
                 throw failure;
+            }
+            // The window is optional metadata. No model can be called on this path.
+            if (failure instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
             }
         }
         if (sessions != null && run.request.modelCallBudget() > 0) {
@@ -79,6 +99,22 @@ final class RunEngine {
                 // The required next version is impossible. Do not start side effects for this run.
                 cancellation.throwIfCancelled();
                 return state.fail(run.id, RunFailure.SESSION_WRITE_ERROR);
+            }
+        }
+        if (run.contextProvider != null && run.request.modelCallBudget() > 0) {
+            cancellation.throwIfCancelled();
+            StepExecutor.checkContextSupport(run);
+            cancellation.throwIfCancelled();
+            try {
+                run.context = Objects.requireNonNull(run.contextProvider.load(new RunContext(run)));
+            } catch (VirtualMachineError | ThreadDeath fatal) {
+                throw fatal;
+            } catch (Throwable failure) {
+                if (failure instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                cancellation.throwIfCancelled();
+                return state.fail(run.id, RunFailure.CONTEXT_LOAD_ERROR);
             }
         }
         while (true) {
@@ -160,9 +196,9 @@ final class RunEngine {
     }
 
     private void diagnose(Run run, Throwable failure) {
-        if (!run.request.privateContext()) {
+        if (!run.privateContext) {
             var detail = failure instanceof RuntimeException exception ? exception
-                    : new RuntimeException("Session store failed", failure);
+                    : new RuntimeException("Run dependency failed", failure);
             Observers.deliver(() -> diagnostics.accept(run.id, detail));
         }
     }
