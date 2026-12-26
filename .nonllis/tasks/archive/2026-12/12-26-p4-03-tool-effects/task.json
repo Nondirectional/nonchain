@@ -1,9 +1,9 @@
 {
   "name": "12-26-p4-03-tool-effects",
   "title": "P4-03 保留外部工具操作状态与幂等标识",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-12-26",
-  "completed_at": null,
+  "completed_at": "2026-12-26",
   "branch": "main",
   "parent": null,
   "notes": "",
