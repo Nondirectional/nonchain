@@ -1,6 +1,7 @@
 package com.non.chain.provider;
 
 import com.non.chain.*;
+import com.non.chain.agent.AgentContextException;
 import com.non.chain.callback.ChainCallback;
 import com.non.chain.callback.ChainCallbackUtil;
 import com.non.chain.callback.ChainContext;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -200,6 +202,36 @@ public abstract class AbstractOpenAILLM implements LLM {
                 buildMessageListParams(messages));
     }
 
+    @Override
+    public boolean supportsAgentRequestOptions() {
+        // Subclasses may change the request through the SDK builder hooks and must opt in explicitly.
+        Class<?> adapter = getClass();
+        return adapter == OpenAICompatibleLLM.class || adapter == DashscopeLLM.class || adapter == VLLM.class;
+    }
+
+    @Override
+    public ChatResult executeAgentRequest(List<Message> preparedMessages, List<Tool> tools,
+                                          AgentRequestOptions options, Consumer<ChatChunk> chunks) {
+        if (!supportsAgentRequestOptions()) {
+            throw new AgentContextException(AgentContextException.Code.MODEL_REQUEST_UNSUPPORTED);
+        }
+        Integer limit = maxCompletionTokens;
+        int requestedLimit = options.maxOutputTokens();
+        if (requestedLimit > 0) {
+            if (limit != null && limit <= 0) {
+                throw new AgentContextException(AgentContextException.Code.INVALID_TOKEN_BUDGET);
+            }
+            limit = limit == null ? requestedLimit : Math.min(limit, requestedLimit);
+        }
+        ChatCompletionCreateParams.Builder builder = buildPreparedMessageParams(preparedMessages, limit);
+        addTools(builder, tools);
+        Integer outputCap = requestedLimit == 0 ? null : limit;
+        Supplier<ChatResult> send = chunks == null
+                ? () -> doChat(builder, OutputFormat.TEXT, outputCap, options)
+                : () -> doStreamChat(builder, OutputFormat.TEXT, chunks, outputCap, options);
+        return options.privateContext() ? send.get() : observeRequest(preparedMessages, tools, send);
+    }
+
     // ---- 内部方法 ----
 
     private ChatCompletionCreateParams.Builder buildSimpleParams(String systemMessage, String userMessage) {
@@ -216,17 +248,17 @@ public abstract class AbstractOpenAILLM implements LLM {
     }
 
     private ChatCompletionCreateParams.Builder buildMessageListParams(List<Message> messages) {
-        ChatCompletionCreateParams.Builder builder = ChatCompletionCreateParams.builder()
-                .model(model);
-        if (maxCompletionTokens != null) {
-            builder.maxCompletionTokens(maxCompletionTokens);
-        }
-
-        // LLM 边界过滤：应用层消息（llmVisible=false，如 UI 状态/通知）不进 provider 请求。
-        // 静默剥离，遵循项目无日志框架约定；下方 default:throw 是唯一 fail-safe 信号。
         List<Message> requestMessages = MessageNormalizer.normalizeForRequest(
                 messages, supportsMultipleSystemMessages());
-        for (Message msg : filterLlmVisible(requestMessages)) {
+        return buildPreparedMessageParams(filterLlmVisible(requestMessages), maxCompletionTokens);
+    }
+
+    private ChatCompletionCreateParams.Builder buildPreparedMessageParams(List<Message> messages, Integer limit) {
+        ChatCompletionCreateParams.Builder builder = ChatCompletionCreateParams.builder().model(model);
+        if (limit != null) {
+            builder.maxCompletionTokens(limit);
+        }
+        for (Message msg : messages) {
             switch (msg.role()) {
                 case "system":
                     builder.addSystemMessage(msg.content());
@@ -394,10 +426,18 @@ public abstract class AbstractOpenAILLM implements LLM {
         }
     }
 
-    private ChatResult doChat(ChatCompletionCreateParams.Builder builder, OutputFormat outputFormat) {
+    private ChatResult doChat(ChatCompletionCreateParams.Builder builder, OutputFormat outputFormat,
+                              Integer outputCap, AgentRequestOptions options) {
         applyAdditionalParams(builder, outputFormat);
+        if (outputCap != null) {
+            builder.maxCompletionTokens(outputCap);
+        }
 
-        ChatCompletion completion = client.chat().completions().create(builder.build());
+        ChatCompletionCreateParams request = builder.build();
+        if (options != null) {
+            options.checkActive();
+        }
+        ChatCompletion completion = client.chat().completions().create(request);
 
         TokenUsage usage = completion.usage()
                 .map(u -> new TokenUsage(u.promptTokens(), u.completionTokens(), u.totalTokens()))
@@ -420,20 +460,7 @@ public abstract class AbstractOpenAILLM implements LLM {
         validateResponseFormatAndTools(tools, resolvedOutputFormat);
         addTools(builder, tools);
 
-        String traceId = ChainTrace.get();
-        callback.onLlmStart(new LlmStartEvent(traceId, messages, tools));
-
-        long start = System.currentTimeMillis();
-        try {
-            ChatResult result = doChat(builder, resolvedOutputFormat);
-            long latencyMs = System.currentTimeMillis() - start;
-            callback.onLlmComplete(new LlmCompleteEvent(traceId, result, result.tokenUsage(), latencyMs));
-            return result;
-        } catch (Exception e) {
-            long latencyMs = System.currentTimeMillis() - start;
-            callback.onLlmError(new LlmErrorEvent(traceId, messages, tools, e, latencyMs));
-            throw e;
-        }
+        return observeRequest(messages, tools, () -> doChat(builder, resolvedOutputFormat, null, null));
     }
 
     private ChatResult doStreamChatWithCallback(List<Message> messages, List<Tool> tools, OutputFormat outputFormat,
@@ -442,13 +469,17 @@ public abstract class AbstractOpenAILLM implements LLM {
         OutputFormat resolvedOutputFormat = resolveOutputFormat(outputFormat);
         validateResponseFormatAndTools(tools, resolvedOutputFormat);
         addTools(builder, tools);
+        return observeRequest(messages, tools,
+                () -> doStreamChat(builder, resolvedOutputFormat, streamCallback, null, null));
+    }
 
+    private ChatResult observeRequest(List<Message> messages, List<Tool> tools, Supplier<ChatResult> send) {
         String traceId = ChainTrace.get();
         callback.onLlmStart(new LlmStartEvent(traceId, messages, tools));
 
         long start = System.currentTimeMillis();
         try {
-            ChatResult result = doStreamChat(builder, resolvedOutputFormat, streamCallback);
+            ChatResult result = send.get();
             long latencyMs = System.currentTimeMillis() - start;
             callback.onLlmComplete(new LlmCompleteEvent(traceId, result, result.tokenUsage(), latencyMs));
             return result;
@@ -459,17 +490,25 @@ public abstract class AbstractOpenAILLM implements LLM {
         }
     }
 
-    private ChatResult doStreamChat(ChatCompletionCreateParams.Builder builder, OutputFormat outputFormat, Consumer<ChatChunk> callback) {
+    private ChatResult doStreamChat(ChatCompletionCreateParams.Builder builder, OutputFormat outputFormat,
+                                    Consumer<ChatChunk> callback, Integer outputCap, AgentRequestOptions options) {
         applyAdditionalParams(builder, outputFormat);
         applyStreamingAdditionalParams(builder, outputFormat);
+        if (outputCap != null) {
+            builder.maxCompletionTokens(outputCap);
+        }
 
         StringBuilder contentBuilder = new StringBuilder();
         StringBuilder thinkingBuilder = new StringBuilder();
         Map<Integer, ToolCallAccumulator> toolCallAccumulators = new TreeMap<>();
         final com.openai.models.completions.CompletionUsage[] lastUsage = {null};
 
+        ChatCompletionCreateParams request = builder.build();
+        if (options != null) {
+            options.checkActive();
+        }
         try (StreamResponse<ChatCompletionChunk> streamResponse =
-                     client.chat().completions().createStreaming(builder.build())) {
+                     client.chat().completions().createStreaming(request)) {
             streamResponse.stream().forEach(chunk -> {
                 chunk.usage().ifPresent(u -> lastUsage[0] = u);
 

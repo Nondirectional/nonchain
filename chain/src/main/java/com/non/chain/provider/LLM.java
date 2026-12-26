@@ -43,7 +43,7 @@ public interface LLM {
      * 当前模型的上下文窗口大小（tokens），用于 UI 展示「已用/上限」等指标。
      *
      * <p>默认 -1 表示未知；具体 provider/实例应通过 {@link #contextWindow(long)} 显式声明。
-     * 框架自身不会用它做截断或决策，仅作为元数据透出给应用层。</p>
+     * Agent 启用 TokenBudget 时也用此值校验每个请求。</p>
      */
     default long contextWindow() {
         return -1;
@@ -57,6 +57,24 @@ public interface LLM {
      */
     default LLM contextWindow(long tokens) {
         throw new UnsupportedOperationException("当前 LLM 不支持配置上下文窗口大小");
+    }
+
+    /** Reports support for per-request cap, prepared messages and private execution. */
+    default boolean supportsAgentRequestOptions() {
+        return false;
+    }
+
+    /**
+     * Sends the prepared visible messages and tool definitions using text output.
+     * A null chunks consumer selects synchronous execution. Adapters must enforce the
+     * per-request cap without changing shared configuration and suppress content observers
+     * in private mode. Additional input must be represented in preparation or counted
+     * by the host estimator. Call {@link AgentRequestOptions#checkActive()} immediately
+     * before submitting to the transport. Custom content parts must be immutable within a request.
+     */
+    default ChatResult executeAgentRequest(List<Message> preparedMessages, List<Tool> tools,
+                                           AgentRequestOptions options, Consumer<ChatChunk> chunks) {
+        throw new UnsupportedOperationException("Advanced Agent requests are unsupported");
     }
 
     // ---- 同步调用 ----

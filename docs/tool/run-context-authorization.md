@@ -98,5 +98,45 @@ public class RunContextExample {
 - **legacy 与多用户边界**：
   - 旧 `run(...)`、`ToolRegistry.execute(name, args)` 不启用新授权，保持原行为。不要让无上下文入口处理需要权限隔离的用户请求。
   - **不要跨用户共享有状态 `ChatMemory`**。`ChatMemoryStore` 只接收 `conversationId` 字符串，框架不会自动把 `RunIdentity.tenantId/userId` 映射进存储键；平台必须为不同租户/用户/会话映射唯一存储键，或在每个请求内为该用户构建独立的 Memory。
-  - 既有 `RecordingCallback` 仍会记录模型消息与工具结果；在后续 Trace 脱敏策略就绪前，涉及真实私人资料时请关闭 `.trace(...)` 录制。
+  - 普通运行和仅启用预算的运行中，`RecordingCallback` 仍会记录模型消息与工具结果。启用动态 provider 的 scoped 运行使用下文的仅元数据观测边界。
   - 工具 handler 自身返回的资源值、凭据或写的日志不在框架保护范围内：handler 应只返回授权后的业务结果或固定非敏感文本。
+
+## 动态上下文与逐请求 Token 预算
+
+宿主可以为 scoped 运行提供一份动态快照，再按实际使用的模型设置输出预留。下面的 Java 11 示例接收已认证的运行上下文、配置了正数上下文窗口的模型，以及宿主按身份加载的参考资料。
+
+```java
+import com.non.chain.ChatResult;
+import com.non.chain.Message;
+import com.non.chain.agent.Agent;
+import com.non.chain.agent.AgentRunContext;
+import com.non.chain.agent.ContextSnapshot;
+import com.non.chain.agent.TokenBudget;
+import com.non.chain.provider.LLM;
+import com.non.chain.tool.ToolRegistry;
+import java.util.List;
+import java.util.function.Function;
+
+public class DynamicContextExample {
+
+    public static ChatResult run(LLM model, ToolRegistry tools, AgentRunContext authenticatedRun,
+                                 Function<AgentRunContext, List<String>> loadOwnedReferences) {
+        Agent agent = Agent.builder(model, tools)
+                .contextProvider(run -> ContextSnapshot.of(
+                        "使用平台配置的工具规则，按用户的语言回答。",
+                        loadOwnedReferences.apply(run)))
+                .tokenBudget(TokenBudget.of(512))
+                .build();
+
+        return agent.runWithContext(authenticatedRun,
+                List.of(Message.user("请整理与本次会话相关的资料。")));
+    }
+}
+```
+
+- 每次 scoped 顶层运行只加载一次快照。受控的 platform 指令进入 system，用户可编辑资料进入独立的 user 消息，内容为 JSON 字符串数组。角色分层有助于模型区分指令和资料，工具权限始终由宿主授权策略及框架执行门禁决定。
+- 快照只进入各轮模型请求。String 入口使用宿主已绑定的会话记忆，List 入口由宿主加载和保存隔离后的历史。模型或工具在正常业务结果中复述资料时，结果仍按原有对话规则处理。
+- 前后台子代理继承预算和仅元数据观测模式，并按自己的模型窗口检查。子代理运行只发现和执行本层普通工具与 Skill。宿主通过注册项 `.inheritContextSnapshot(true)` 显式许可子代理接收原始快照。委派任务和对话片段可能含父模型复述的资料，宿主应据此选择子代理模型和范围。框架在调用工具 handler 前检查后台取消状态，内置适配器也在提交给 SDK 前检查。已提交的请求和已开始的工具沿用既有执行边界。
+- 预算独立于动态上下文生效。每轮按授权后的工具定义、归一化的可见消息和协议开销估算输入。内置适配器将输出上限设为既有上限与预留中的较小值，未知窗口、估算失败与超限会在发出该请求前失败。默认 cl100k_base 文本估算会因模型和模板而异，图片或自定义请求形状可通过 `TokenBudget.of(512, estimator)` 接入宿主估算器。
+- 配置动态 provider 的 scoped 运行只在 Agent 事件中发布轮次、脱敏完成事件或固定失败码。流式入口仍使用流式模型传输，完整结果由方法返回。框架 Trace 保留运行元数据，Agent 与内置模型适配器的内容回调在该运行内关闭。仅启用预算的运行仍会发布内容事件。
+- 内置 OpenAI 兼容适配器支持这两项能力。自定义模型及内置适配器的自定义子类须显式通过 `LLM.supportsAgentRequestOptions()` 接入，遵守 `executeAgentRequest(...)` 的请求级输出限制和私有观测契约。扩展附加的输入也须纳入估算，发送前须调用 `AgentRequestOptions.checkActive()`。缺少高级请求支持的模型在启用能力前仍可通过原入口使用。

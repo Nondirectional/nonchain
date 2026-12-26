@@ -30,6 +30,7 @@ public final class SubAgentDefinition {
     private final List<AfterToolCall> afterInterceptors;
     private final ChatMemoryStore chatMemoryStore;    // nullable：为空 = 无状态(0.9.0 语义,D7)
     private final SkillRegistry skillRegistry;        // nullable：为空表示无 skill 子代理(D13)
+    private final boolean inheritContextSnapshot;
     private final ToolAuthorizationPolicy authorizationPolicy; // nullable：为空时仅继承父策略
 
     public SubAgentDefinition(String name, String description, String systemPrompt,
@@ -70,6 +71,20 @@ public final class SubAgentDefinition {
                               ChatMemoryStore chatMemoryStore,
                               SkillRegistry skillRegistry,
                               ToolAuthorizationPolicy authorizationPolicy) {
+        this(name, description, systemPrompt, toolRegistry, llmOverride, maxIterations,
+                contextSelector, beforeInterceptors, afterInterceptors, chatMemoryStore,
+                skillRegistry, authorizationPolicy, false);
+    }
+
+    public SubAgentDefinition(String name, String description, String systemPrompt,
+                              ToolRegistry toolRegistry, LLM llmOverride, Integer maxIterations,
+                              ContextSelector contextSelector,
+                              List<BeforeToolCall> beforeInterceptors,
+                              List<AfterToolCall> afterInterceptors,
+                              ChatMemoryStore chatMemoryStore,
+                              SkillRegistry skillRegistry,
+                              ToolAuthorizationPolicy authorizationPolicy,
+                              boolean inheritContextSnapshot) {
         this.name = name;
         this.description = description;
         this.systemPrompt = systemPrompt;
@@ -84,6 +99,7 @@ public final class SubAgentDefinition {
         this.chatMemoryStore = chatMemoryStore;
         this.skillRegistry = skillRegistry;
         this.authorizationPolicy = authorizationPolicy;
+        this.inheritContextSnapshot = inheritContextSnapshot;
     }
 
     public String name() {
@@ -145,6 +161,10 @@ public final class SubAgentDefinition {
     /** 子代理附加授权策略：与父策略 AND（只缩不扩）；null = 仅继承父策略。 */
     public ToolAuthorizationPolicy authorizationPolicy() {
         return authorizationPolicy;
+    }
+    /** Whether the host allows this child to receive the parent run's raw snapshot. */
+    public boolean inheritsContextSnapshot() {
+        return inheritContextSnapshot;
     }
 }
 

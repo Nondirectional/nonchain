@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /** 测试用 fake 模型：按预设顺序返回响应，并记录每次实际收到的消息与工具定义。 */
-final class FakeRunLlm implements LLM {
+class FakeRunLlm implements LLM {
 
     private final List<ChatResult> responses;
     private int index = 0;

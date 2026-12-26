@@ -56,6 +56,11 @@ public class JtokkitTokenizer implements Tokenizer {
         return encoding.countTokens(text);
     }
 
+    /** Counts ordinary text, including literal spellings of special tokens. */
+    public int estimateOrdinaryTokenCount(String text) {
+        return text == null || text.isEmpty() ? 0 : encoding.countTokensOrdinary(text);
+    }
+
     @Override
     public int estimateTokenCount(Message message) {
         if (message == null) {

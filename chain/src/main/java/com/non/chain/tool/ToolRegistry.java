@@ -254,7 +254,7 @@ public class ToolRegistry {
      * @return 工具执行结果
      */
     public String execute(String name, String arguments) {
-        return executeInternal(name, arguments, null, false);
+        return executeInternal(name, arguments, null, () -> {});
     }
 
     /**
@@ -269,10 +269,18 @@ public class ToolRegistry {
         if (context == null) {
             throw new IllegalArgumentException("AgentRunContext 不能为空");
         }
-        return executeInternal(name, arguments, context, true);
+        return executeInternal(name, arguments, context, () -> {});
     }
 
-    private String executeInternal(String name, String arguments, AgentRunContext context, boolean authorize) {
+    /**
+     * Executes a tool with a final check immediately before its handler or annotated method.
+     * A supplied context uses the scoped authorization path. A null context uses legacy execution.
+     */
+    public String executeGuarded(String name, String arguments, AgentRunContext context, Runnable beforeInvocation) {
+        return executeInternal(name, arguments, context, Objects.requireNonNull(beforeInvocation, "beforeInvocation"));
+    }
+
+    private String executeInternal(String name, String arguments, AgentRunContext context, Runnable beforeInvocation) {
         // 子代理与 delegate tool 仅支持在 Agent 自动循环中执行（需要父上下文/cb 隔离）。
         // 手写 registry.execute(...) 直接调用时 fail-fast，避免产生语义不完整的降级行为。
         if (subAgents.containsKey(name)) {
@@ -291,13 +299,13 @@ public class ToolRegistry {
         if (entry == null) {
             throw new IllegalArgumentException("未注册的工具: " + name);
         }
-        if (authorize) {
+        if (context != null) {
             // 发现等价检查 + 执行检查：发现阶段被拒的工具不能经 scoped 直接入口绕过
             checkScopedPolicy(context, ToolAuthorizationRequest.forDiscovery(name, null, context));
             checkScopedPolicy(context, ToolAuthorizationRequest.forExecution(
                     name, null, null, null, arguments, context));
         }
-        return doExecute(entry, arguments, context);
+        return doExecute(entry, arguments, context, beforeInvocation);
     }
 
     private static void checkScopedPolicy(AgentRunContext context, ToolAuthorizationRequest request) {
@@ -313,11 +321,14 @@ public class ToolRegistry {
         }
     }
 
-    private String doExecute(ToolEntry entry, String arguments, AgentRunContext context) {
+    private String doExecute(ToolEntry entry, String arguments, AgentRunContext context,
+                             Runnable beforeInvocation) {
         Map<String, Object> parsedArgs = parseArguments(arguments);
 
         if (entry.handler != null) {
-            return entry.handler.execute(new ToolArgs(parsedArgs, context));
+            ToolArgs toolArgs = new ToolArgs(parsedArgs, context);
+            beforeInvocation.run();
+            return entry.handler.execute(toolArgs);
         }
 
         Parameter[] params = entry.method.getParameters();
@@ -337,6 +348,7 @@ public class ToolRegistry {
             callArgs[i] = convertType(value, params[i].getType());
         }
 
+        beforeInvocation.run();
         try {
             Object result = entry.method.invoke(entry.target, callArgs);
             return result != null ? result.toString() : "null";
@@ -542,6 +554,7 @@ public class ToolRegistry {
         private com.non.chain.memory.ChatMemoryStore chatMemoryStore;
         private com.non.chain.skill.SkillRegistry skillRegistry;
         private com.non.chain.agent.ToolAuthorizationPolicy authorizationPolicy;
+        private boolean inheritContextSnapshot;
         private final List<com.non.chain.agent.BeforeToolCall> beforeInterceptors = new ArrayList<>();
         private final List<com.non.chain.agent.AfterToolCall> afterInterceptors = new ArrayList<>();
 
@@ -604,6 +617,12 @@ public class ToolRegistry {
             return this;
         }
 
+        /** Opt in to receiving the parent run's platform instructions and reference data. */
+        public SubAgentRegistration inheritContextSnapshot(boolean inherit) {
+            this.inheritContextSnapshot = inherit;
+            return this;
+        }
+
         public SubAgentRegistration addBeforeToolCall(com.non.chain.agent.BeforeToolCall interceptor) {
             if (interceptor != null) {
                 this.beforeInterceptors.add(interceptor);
@@ -636,7 +655,7 @@ public class ToolRegistry {
             SubAgentDefinition def = new SubAgentDefinition(
                     name, description, systemPrompt, toolRegistry, llmOverride, maxIterations,
                     contextSelector, beforeInterceptors, afterInterceptors, chatMemoryStore,
-                    skillRegistry, authorizationPolicy);
+                    skillRegistry, authorizationPolicy, inheritContextSnapshot);
             registry.subAgents.put(name, def);
             return registry;
         }

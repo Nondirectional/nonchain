@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -44,6 +45,8 @@ public class BackgroundSubAgentManager implements AutoCloseable {
     private final long awaitTimeoutMs;
     private final String traceId;
     private final RunAuthorization initialAuthorization;
+    private final RunModelContext modelContext;
+    private final boolean parentStreaming;
 
     private final Map<String, SubAgentRecord> running = new ConcurrentHashMap<>();
     private final Deque<QueuedSpawn> pending = new ConcurrentLinkedDeque<>();
@@ -63,6 +66,14 @@ public class BackgroundSubAgentManager implements AutoCloseable {
     BackgroundSubAgentManager(Agent parentAgent, int maxRunning, int spawnCeiling,
                               ExecutorService bgExecutor, Consumer<AgentEvent> eventSink,
                               long awaitTimeoutMs, String traceId, RunAuthorization initialAuthorization) {
+        this(parentAgent, maxRunning, spawnCeiling, bgExecutor, eventSink, awaitTimeoutMs,
+                traceId, initialAuthorization, RunModelContext.LEGACY, eventSink != null);
+    }
+
+    BackgroundSubAgentManager(Agent parentAgent, int maxRunning, int spawnCeiling,
+                              ExecutorService bgExecutor, Consumer<AgentEvent> eventSink,
+                              long awaitTimeoutMs, String traceId, RunAuthorization initialAuthorization,
+                              RunModelContext modelContext, boolean parentStreaming) {
         this.parentAgent = parentAgent;
         this.maxRunning = maxRunning;
         this.spawnCeiling = spawnCeiling;
@@ -72,6 +83,16 @@ public class BackgroundSubAgentManager implements AutoCloseable {
         this.awaitTimeoutMs = awaitTimeoutMs;
         this.traceId = traceId;
         this.initialAuthorization = initialAuthorization;
+        this.modelContext = modelContext;
+        this.parentStreaming = parentStreaming;
+    }
+
+    RunModelContext modelContext() {
+        return modelContext;
+    }
+
+    boolean parentStreaming() {
+        return parentStreaming;
     }
 
     /** 仅查询本次 run 内的后台记录；返回 null 表示伪造或跨 run ID。 */
@@ -191,16 +212,23 @@ public class BackgroundSubAgentManager implements AutoCloseable {
                 if (auth != null) {
                     emit(new AgentEvent.SubAgentStarted(record.id(), def.name()));
                 }
+                RunModelContext childModel = modelContext.forSubAgent(def)
+                        .withCancellation(record.future()::isCancelled);
                 SubAgentResult sr = parentAgent.executeBackgroundSubAgentScoped(
-                        runContext, record, def, task, assistantMsg, parentSnapshot, parentRunId, this::emit);
+                        runContext, record, def, task, assistantMsg, parentSnapshot, parentRunId, this::emit, childModel);
                 record.markCompleted(sr);
                 onTaskDone(record);
                 emit(new AgentEvent.SubAgentCompleted(record.id(), def.name(),
                         sr.status(), truncate(sr.content(), 200)));
-            } catch (Exception e) {
-                record.markFailed(e);
+            } catch (Exception | Error failure) {
+                if (failure instanceof Error && !modelContext.privateContext()) {
+                    throw (Error) failure;
+                }
+                Throwable reported = modelContext.privateContext()
+                        ? AgentContextException.sanitizedRunFailure(failure) : failure;
+                record.markFailed(reported);
                 onTaskDone(record);
-                emit(new AgentEvent.SubAgentFailed(record.id(), def.name(), e));
+                emit(new AgentEvent.SubAgentFailed(record.id(), def.name(), reported));
             } finally {
                 if (prevTrace != null) {
                     ChainTrace.set(prevTrace);
@@ -241,12 +269,13 @@ public class BackgroundSubAgentManager implements AutoCloseable {
     }
 
     JoinResult joinCompleted(RunAuthorization auth) {
-        if (completedUnconsumed.isEmpty()) {
+        List<SubAgentRecord> completed = new ArrayList<>(completedUnconsumed);
+        if (completed.isEmpty()) {
             return JoinResult.empty();
         }
         List<SubAgentRecord> batch = new ArrayList<>();
         java.util.Map<String, String> overrides = new java.util.HashMap<>();
-        for (SubAgentRecord r : completedUnconsumed) {
+        for (SubAgentRecord r : completed) {
             if (!r.resultConsumed()) {
                 batch.add(r);
                 String code = auth != null
@@ -263,7 +292,8 @@ public class BackgroundSubAgentManager implements AutoCloseable {
                 r.markConsumed();
             }
         }
-        completedUnconsumed.clear();
+        // Workers may complete more tasks during authorization of this batch.
+        completedUnconsumed.removeAll(completed);
         return auth == null ? new JoinResult(batch, false)
                 : JoinResult.ofFiltered(batch, overrides, false);
     }
@@ -323,24 +353,53 @@ public class BackgroundSubAgentManager implements AutoCloseable {
      * @return 结果文本(含状态信息)
      */
     public String getResult(String id, boolean wait) {
-        SubAgentRecord r = allRecords.get(id);
-        if (r == null) {
+        return getResult(id, wait, false);
+    }
+
+    String getResultForTool(String id, boolean wait) {
+        return getResult(id, wait, true);
+    }
+
+    private String getResult(String id, boolean wait, boolean preserveRequestFailure) {
+        SubAgentRecord record = allRecords.get(id);
+        if (record == null) {
             return "未找到后台子代理: " + id;
         }
-        if (wait && !r.isDone()) {
-            // 瑕疵E:wait 有超时保护
-            try {
-                r.future().get(awaitTimeoutMs, TimeUnit.MILLISECONDS);
-            } catch (Exception e) {
-                return "等待后台子代理 \"" + r.name() + "\" 超时或中断。当前状态: " + r.status();
-            }
+        if (!awaitResult(record, wait)) {
+            return waitFailure(record);
         }
-        r.markConsumed();
-        if (!r.isDone()) {
-            return "子代理 \"" + r.name() + "\" 仍在运行(id=" + id + ")。请稍后再查。";
+        return consumeResult(record, preserveRequestFailure);
+    }
+
+    private boolean awaitResult(SubAgentRecord record, boolean wait) {
+        if (!wait || record.isDone()) {
+            return true;
         }
-        String base = r.result() != null ? r.result() : "(无输出)";
-        return "子代理 \"" + r.name() + "\" [" + r.status() + "] id=" + id + ":\n" + base;
+        try {
+            record.future().get(awaitTimeoutMs, TimeUnit.MILLISECONDS);
+            return true;
+        } catch (ExecutionException e) {
+            // Fixed advanced request failures remain deliverable terminal results.
+            return e.getCause() instanceof AgentContextException;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String waitFailure(SubAgentRecord record) {
+        return "等待后台子代理 \"" + record.name() + "\" 超时或中断。当前状态: " + record.status();
+    }
+
+    private String consumeResult(SubAgentRecord record, boolean preserveRequestFailure) {
+        record.markConsumed();
+        if (!record.isDone()) {
+            return "子代理 \"" + record.name() + "\" 仍在运行(id=" + record.id() + ")。请稍后再查。";
+        }
+        if (preserveRequestFailure && record.requestFailureCode() != null) {
+            throw new AgentContextException(record.requestFailureCode());
+        }
+        String result = record.result() != null ? record.result() : "(无输出)";
+        return "子代理 \"" + record.name() + "\" [" + record.status() + "] id=" + record.id() + ":\n" + result;
     }
 
     /** steer_subagent 后端(D6):注入转向消息到子代理 steer 队列 */
@@ -378,24 +437,15 @@ public class BackgroundSubAgentManager implements AutoCloseable {
         if (code != null) {
             return ToolAuthorizationException.formatDenial(code);
         }
-        if (wait && !r.isDone()) {
-            try {
-                r.future().get(awaitTimeoutMs, TimeUnit.MILLISECONDS);
-            } catch (Exception e) {
-                return "等待后台子代理 \"" + r.name() + "\" 超时或中断。当前状态: " + r.status();
-            }
+        if (!awaitResult(r, wait)) {
+            return waitFailure(r);
         }
         // 等待完成后再次检查，避免等待期间动态撤销仍消费并泄露结果
         code = controlCheck(auth, ToolRegistry.GET_RESULT_TOOL_NAME, r, id, arguments, toolCallId);
         if (code != null) {
             return ToolAuthorizationException.formatDenial(code);
         }
-        r.markConsumed();
-        if (!r.isDone()) {
-            return "子代理 \"" + r.name() + "\" 仍在运行(id=" + id + ")。请稍后再查。";
-        }
-        String base = r.result() != null ? r.result() : "(无输出)";
-        return "子代理 \"" + r.name() + "\" [" + r.status() + "] id=" + id + ":\n" + base;
+        return consumeResult(r, true);
     }
 
     /** scoped steer：在调用与入队前按本次 run 记录与当前策略复查。 */

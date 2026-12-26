@@ -12,6 +12,7 @@ import com.non.chain.callback.CompositeCallback;
 import com.non.chain.callback.event.LlmCompleteEvent;
 import com.non.chain.callback.event.LlmErrorEvent;
 import com.non.chain.callback.event.LlmStartEvent;
+import com.non.chain.callback.event.TokenUsage;
 import com.non.chain.callback.event.ToolCompleteEvent;
 import com.non.chain.callback.event.ToolErrorEvent;
 import com.non.chain.callback.event.ToolStartEvent;
@@ -38,6 +39,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -47,6 +49,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -79,10 +82,13 @@ public class Agent {
     private final int graceTurns;
     private final ChainCallback callback;
     private final ChatMemory memory;
+    private final ContextProvider contextProvider;
+    private final TokenBudget tokenBudget;
     private final Executor executor;
     private final List<BeforeToolCall> beforeInterceptors;
     private final List<AfterToolCall> afterInterceptors;
     private final SubAgentExposureMode subAgentExposureMode;
+    private final boolean subAgent;
 
     /** skill 注册中心;null = 无 skill(行为与 0.10.0 一致)。 */
     private final SkillRegistry skillRegistry;
@@ -112,10 +118,13 @@ public class Agent {
         this.graceTurns = builder.graceTurns;
         this.callback = builder.callback;
         this.memory = builder.memory;
+        this.contextProvider = builder.contextProvider;
+        this.tokenBudget = builder.tokenBudget;
         this.executor = builder.executor;
         this.beforeInterceptors = Collections.unmodifiableList(new ArrayList<>(builder.beforeInterceptors));
         this.afterInterceptors = Collections.unmodifiableList(new ArrayList<>(builder.afterInterceptors));
         this.subAgentExposureMode = builder.subAgentExposureMode;
+        this.subAgent = builder.subAgent;
         this.skillRegistry = builder.skillRegistry;
         this.skillInjectionMode = builder.skillInjectionMode;
         this.backgroundExecutor = builder.backgroundExecutor;
@@ -154,30 +163,28 @@ public class Agent {
      * 简单查询入口：legacy 无上下文模式（行为与改动前一致）。
      */
     public ChatResult run(String query) {
-        return runInternal(null, () -> runQuery(null, query, null));
+        return runTopLevel(null, null, model -> runQuery(null, query, null, model));
     }
 
     /**
      * 多轮对话入口：legacy 无上下文模式。
      */
     public ChatResult run(List<Message> messages) {
-        List<Message> messageCopy = new ArrayList<>(messages);
-        return runInternal(null, () -> doRunWithLoop(null, messageCopy, null));
+        return runMessages(null, messages, null);
     }
 
     /**
      * 流式查询入口：legacy 无上下文模式。
      */
     public ChatResult run(String query, Consumer<AgentEvent> eventConsumer) {
-        return runInternal(null, () -> runQuery(null, query, eventConsumer));
+        return runTopLevel(null, eventConsumer, model -> runQuery(null, query, eventConsumer, model));
     }
 
     /**
      * 流式多轮对话入口：legacy 无上下文模式。
      */
     public ChatResult run(List<Message> messages, Consumer<AgentEvent> eventConsumer) {
-        List<Message> messageCopy = new ArrayList<>(messages);
-        return runInternal(null, () -> doRunWithLoop(null, messageCopy, eventConsumer));
+        return runMessages(null, messages, eventConsumer);
     }
 
     /**
@@ -189,7 +196,7 @@ public class Agent {
         if (context == null) {
             throw new IllegalArgumentException("AgentRunContext 不能为空");
         }
-        return runInternal(context, () -> runQuery(context, query, null));
+        return runTopLevel(context, null, model -> runQuery(context, query, null, model));
     }
 
     /** 带宿主运行上下文的多轮对话入口；context 为 null 时 fail-fast。 */
@@ -197,8 +204,7 @@ public class Agent {
         if (context == null) {
             throw new IllegalArgumentException("AgentRunContext 不能为空");
         }
-        List<Message> messageCopy = new ArrayList<>(messages);
-        return runInternal(context, () -> doRunWithLoop(context, messageCopy, null));
+        return runMessages(context, messages, null);
     }
 
     /** 带宿主运行上下文的流式查询入口；context 为 null 时 fail-fast。 */
@@ -206,7 +212,7 @@ public class Agent {
         if (context == null) {
             throw new IllegalArgumentException("AgentRunContext 不能为空");
         }
-        return runInternal(context, () -> runQuery(context, query, eventConsumer));
+        return runTopLevel(context, eventConsumer, model -> runQuery(context, query, eventConsumer, model));
     }
 
     /** 带宿主运行上下文的流式多轮对话入口；context 为 null 时 fail-fast。 */
@@ -215,18 +221,30 @@ public class Agent {
         if (context == null) {
             throw new IllegalArgumentException("AgentRunContext 不能为空");
         }
-        List<Message> messageCopy = new ArrayList<>(messages);
-        return runInternal(context, () -> doRunWithLoop(context, messageCopy, eventConsumer));
+        return runMessages(context, messages, eventConsumer);
     }
 
-    private ChatResult runQuery(AgentRunContext context, String query, Consumer<AgentEvent> eventConsumer) {
+    private ChatResult runMessages(AgentRunContext context, List<Message> messages,
+                                   Consumer<AgentEvent> eventConsumer) {
+        if (context != null && contextProvider != null) {
+            Objects.requireNonNull(messages, "messages");
+            return runTopLevel(context, eventConsumer,
+                    model -> doRunWithLoop(context, new ArrayList<>(messages), eventConsumer, model));
+        }
+        List<Message> messageCopy = new ArrayList<>(messages);
+        return runTopLevel(context, eventConsumer,
+                model -> doRunWithLoop(context, messageCopy, eventConsumer, model));
+    }
+
+    private ChatResult runQuery(AgentRunContext context, String query, Consumer<AgentEvent> eventConsumer,
+                                RunModelContext model) {
         List<Message> messages = new ArrayList<>();
         if (memory == null) {
             if (systemPrompt != null && !systemPrompt.isBlank()) {
                 messages.add(Message.system(systemPrompt));
             }
             messages.add(Message.user(query));
-            return doRunWithLoop(context, messages, eventConsumer);
+            return doRunWithLoop(context, messages, eventConsumer, model);
         }
         memory.add(Message.user(query));
         if (systemPrompt != null && !systemPrompt.isBlank()) {
@@ -235,7 +253,7 @@ public class Agent {
         List<Message> history = memory.messages();
         int historyEnd = messages.size() + history.size();
         messages.addAll(history);
-        ChatResult result = doRunWithLoop(context, messages, eventConsumer);
+        ChatResult result = doRunWithLoop(context, messages, eventConsumer, model);
         // 同步新消息（assistant + tool results）到 memory
         for (int i = historyEnd; i < messages.size(); i++) {
             memory.add(messages.get(i));
@@ -243,56 +261,129 @@ public class Agent {
         return result;
     }
 
-    private ChatResult runInternal(AgentRunContext context, Supplier<ChatResult> execution) {
-        return runWithTrace(context, execution);
+    private ChatResult runTopLevel(AgentRunContext context, Consumer<AgentEvent> events,
+                                   Function<RunModelContext, ChatResult> execution) {
+        boolean privateContext = context != null && contextProvider != null;
+        RunModelContext model = tokenBudget == null && !privateContext ? RunModelContext.LEGACY
+                : new RunModelContext(tokenBudget, privateContext, null);
+        return runInternal(model, events, () -> {
+            model.requireSupported(llm);
+            return execution.apply(privateContext ? model.load(contextProvider, context) : model);
+        });
     }
 
-    private ChatResult runWithTrace(AgentRunContext context, Supplier<ChatResult> execution) {
-        String traceId = ChainTrace.generate();
-        ChainTrace.set(traceId);
-        if (tracer == null) {
-            // 未启用录制：保持现状（零开销零行为变化）
+    private ChatResult runInternal(RunModelContext model, Consumer<AgentEvent> events,
+                                   Supplier<ChatResult> execution) {
+        try {
+            ChatResult result = runWithTrace(model.privateContext(), execution);
+            if (model.privateContext() && events != null) {
+                AgentEvent.Complete complete = new AgentEvent.Complete(completionMetadata(result));
+                try {
+                    events.accept(complete);
+                } catch (Exception | Error ignored) {
+                    // A terminal observer cannot change the result of the completed run.
+                }
+            }
+            return result;
+        } catch (AgentContextException failure) {
+            if (model.advanced()) {
+                emitRequestFailure(events, failure);
+            }
+            throw failure;
+        } catch (Exception | Error failure) {
+            if (model.privateContext()) {
+                AgentContextException safe = new AgentContextException(AgentContextException.Code.RUN_FAILED);
+                emitRequestFailure(events, safe);
+                throw safe;
+            }
+            throw failure;
+        }
+    }
+
+    private static void emitRequestFailure(Consumer<AgentEvent> events, AgentContextException failure) {
+        if (events != null) {
             try {
-                return execution.get();
-            } finally {
-                ChainTrace.clear();
+                AgentContextException metadata = failure.copy();
+                TraceRuntimeIds.find(failure).ifPresent(id -> TraceRuntimeIds.attach(metadata, id));
+                events.accept(new AgentEvent.AgentError(metadata));
+            } catch (Exception | Error ignored) {
+                // A failing observer must not replace the fixed request failure.
             }
         }
-        // 启用录制：用 agent_run 根 span 包住完整执行（含记忆读写与循环）。
-        // parentSpanContext 非空（SubAgent 下钻）→ startChild（不切新根，挂到父委派 tool span 下）；
-        // 为空（顶层执行）→ startSpan 新根。
-        Tracer.ScopedSpan rootSpan = parentSpanContext != null
-                ? tracer.startChild(parentSpanContext, SpanAttributes.SpanType.AGENT_RUN, "agent")
-                : tracer.startSpan(SpanAttributes.SpanType.AGENT_RUN, "agent");
+    }
+
+    private ChatResult runWithTrace(boolean privateContext, Supplier<ChatResult> execution) {
+        String previousTrace = privateContext ? ChainTrace.get() : null;
+        ChainTrace.set(ChainTrace.generate());
         try {
-            rootSpan.putAttribute(SpanAttributes.SYSTEM_PROMPT, systemPrompt);
-            rootSpan.putAttribute(SpanAttributes.MAX_ITERATIONS, maxIterations);
+            if (tracer == null) {
+                return executeRun(privateContext, execution);
+            }
+            // The run span covers model execution and memory writes.
+            Tracer.ScopedSpan rootSpan = parentSpanContext != null
+                    ? tracer.startChild(parentSpanContext, SpanAttributes.SpanType.AGENT_RUN, "agent")
+                    : tracer.startSpan(SpanAttributes.SpanType.AGENT_RUN, "agent");
             try {
-                ChatResult result = execution.get();
-                // 成功路径：回填 runtimeId（contextWindow 已在循环完成点统一回填）
-                return result.withRuntimeId(rootSpan.runtimeId());
-            } catch (Exception | Error e) {
-                // 失败路径：先标记运行 span，再保留原异常类型/栈/语义并附加 trace marker
-                rootSpan.markError(e);
-                TraceRuntimeIds.attach(e, rootSpan.runtimeId());
-                throw e;
+                if (!privateContext) {
+                    rootSpan.putAttribute(SpanAttributes.SYSTEM_PROMPT, systemPrompt);
+                }
+                rootSpan.putAttribute(SpanAttributes.MAX_ITERATIONS, maxIterations);
+                try {
+                    ChatResult result = execution.get();
+                    return result.withRuntimeId(rootSpan.runtimeId());
+                } catch (Exception | Error failure) {
+                    if (privateContext) {
+                        AgentContextException safe = AgentContextException.sanitizedRunFailure(failure);
+                        rootSpan.markError(safe);
+                        TraceRuntimeIds.attach(safe, rootSpan.runtimeId());
+                        throw safe;
+                    }
+                    rootSpan.markError(failure);
+                    TraceRuntimeIds.attach(failure, rootSpan.runtimeId());
+                    throw failure;
+                }
+            } finally {
+                rootSpan.close();
             }
         } finally {
-            rootSpan.close();
-            ChainTrace.clear();
+            if (previousTrace == null) {
+                ChainTrace.clear();
+            } else {
+                ChainTrace.set(previousTrace);
+            }
         }
     }
 
-    private ChatResult completeResult(ChatResult result, Consumer<AgentEvent> eventConsumer) {
+    private static ChatResult executeRun(boolean privateContext, Supplier<ChatResult> execution) {
+        try {
+            return execution.get();
+        } catch (Exception | Error failure) {
+            if (privateContext) {
+                throw AgentContextException.sanitizedRunFailure(failure);
+            }
+            throw failure;
+        }
+    }
+
+    private ChatResult completeResult(ChatResult result, Consumer<AgentEvent> events) {
         ChatResult completedResult = result.withContextWindow(llm.contextWindow());
-        if (eventConsumer != null) {
-            eventConsumer.accept(new AgentEvent.Complete(completedResult));
+        if (events != null) {
+            events.accept(new AgentEvent.Complete(completedResult));
         }
         return completedResult;
     }
 
+    private static ChatResult completionMetadata(ChatResult result) {
+        TokenUsage usage = result.tokenUsage();
+        TokenUsage metadata = usage == null ? null
+                : new TokenUsage(usage.promptTokens(), usage.completionTokens(), usage.totalTokens());
+        return new ChatResult(null, null, List.of(), metadata, null, result.contextWindow());
+    }
+
     private ChatResult doRunWithLoop(AgentRunContext context, List<Message> messages,
-                                     Consumer<AgentEvent> eventConsumer) {
+                                     Consumer<AgentEvent> roundEvents, RunModelContext model) {
+        boolean observeContent = !model.privateContext();
+        Consumer<AgentEvent> eventConsumer = observeContent ? roundEvents : null;
         RunAuthorization auth = context != null ? new RunAuthorization(context) : null;
         String traceId = ChainTrace.get();
 
@@ -306,13 +397,14 @@ public class Agent {
         // D2:后台管理器绑定本次 run()。无子代理时 join/awaitAll 都是空操作,零开销。
         BackgroundSubAgentManager bgManager = new BackgroundSubAgentManager(
                 this, maxBackgroundRunning, spawnCeiling, backgroundExecutor, eventConsumer, awaitTimeoutMs,
-                traceId, auth);
+                traceId, auth, model, roundEvents != null);
         String parentRunId = tracer != null ? traceId : traceId;  // run() 标识
         // legacy 内部路径保持原有「循环外解析一次工具列表」语义
         List<Tool> legacyTools = auth == null ? resolveToolsForCurrentExposureMode(null) : null;
 
         try {
             for (int round = 0; round < totalLimit; round++) {
+                model.checkActive();
                 // 每轮重新计算发现允许快照（策略 Pure/幂等，动态授权按轮生效）
                 List<Tool> tools = auth != null ? resolveToolsForCurrentExposureMode(auth) : legacyTools;
                 // D9:到达 hardLimit 时自动注入"收尾"消息(grace 阶段开始)
@@ -334,55 +426,62 @@ public class Agent {
                     }
                 }
 
-                if (eventConsumer != null) {
-                    eventConsumer.accept(new AgentEvent.RoundStart(round + 1));
+                if (roundEvents != null) {
+                    roundEvents.accept(new AgentEvent.RoundStart(round + 1));
                 }
 
-                // trace 启用时：每轮开一个 llm span，覆盖「LLM 调用 + 本轮所有工具执行」。
-                final Tracer.ScopedSpan llmSpan = tracer != null
+                List<Message> prepared = model.advanced() ? model.prepare(llm, messages) : null;
+                List<Tool> requestTools = model.advanced() ? List.copyOf(tools) : tools;
+                if (model.advanced()) {
+                    model.checkBudget(llm, prepared, requestTools, roundEvents != null);
+                }
+
+                // Content spans are limited to runs that allow content observation.
+                final Tracer.ScopedSpan llmSpan = observeContent && tracer != null
                         ? tracer.startSpan(SpanAttributes.SpanType.LLM, "llm") : null;
                 try {
-                    callback.onLlmStart(new LlmStartEvent(traceId, messages, tools));
+                    List<Message> observedMessages = messages;
+                    if (observeContent) {
+                        if (model.advanced()) {
+                            observedMessages = RunModelContext.snapshotTranscript(messages);
+                        }
+                        callback.onLlmStart(new LlmStartEvent(traceId, observedMessages, requestTools));
+                    }
                     ChatResult result;
                     long start = System.currentTimeMillis();
                     try {
-                        List<Message> requestMessages = llm.prepareMessages(messages);
-                        if (eventConsumer != null) {
-                            result = llm.streamChat(requestMessages, tools, OutputFormat.TEXT, chunk -> {
-                                if (chunk.hasContent()) {
-                                    eventConsumer.accept(new AgentEvent.TextDelta(chunk.deltaContent()));
-                                }
-                                if (chunk.hasThinking()) {
-                                    eventConsumer.accept(new AgentEvent.ThinkingDelta(chunk.deltaThinking()));
-                                }
-                                if (chunk.hasToolCalls()) {
-                                    for (ChatChunk.DeltaToolCall dtc : chunk.deltaToolCalls()) {
-                                        eventConsumer.accept(new AgentEvent.ToolCallDelta(
-                                                dtc.index(), dtc.id(), dtc.name(), dtc.argumentsDelta()));
-                                    }
-                                }
-                            });
+                        Consumer<ChatChunk> chunks = roundEvents == null ? null
+                                : observeContent ? chunk -> emitChunk(roundEvents, chunk) : chunk -> {};
+                        if (model.advanced()) {
+                            result = executeAdvancedRequest(model, prepared, requestTools, chunks);
                         } else {
-                            result = llm.chat(requestMessages, tools);
+                            List<Message> requestMessages = llm.prepareMessages(messages);
+                            result = chunks == null ? llm.chat(requestMessages, tools)
+                                    : llm.streamChat(requestMessages, tools, OutputFormat.TEXT, chunks);
                         }
-                        long latencyMs = System.currentTimeMillis() - start;
-                        callback.onLlmComplete(new LlmCompleteEvent(traceId, result, null, latencyMs));
+                        if (observeContent) {
+                            long latencyMs = System.currentTimeMillis() - start;
+                            callback.onLlmComplete(new LlmCompleteEvent(traceId, result, null, latencyMs));
+                        }
                     } catch (Exception e) {
-                        long latencyMs = System.currentTimeMillis() - start;
-                        callback.onLlmError(new LlmErrorEvent(traceId, messages, tools, e, latencyMs));
-                        if (llmSpan != null) {
-                            llmSpan.markError(e);
-                        }
-                        if (eventConsumer != null) {
-                            eventConsumer.accept(new AgentEvent.AgentError(e));
+                        if (observeContent) {
+                            long latencyMs = System.currentTimeMillis() - start;
+                            callback.onLlmError(new LlmErrorEvent(traceId, observedMessages, requestTools, e, latencyMs));
+                            if (llmSpan != null) {
+                                llmSpan.markError(e);
+                            }
+                            if (roundEvents != null && !(model.advanced() && e instanceof AgentContextException)) {
+                                roundEvents.accept(new AgentEvent.AgentError(e));
+                            }
                         }
                         throw e;
                     }
+                    model.checkActive();
                     messages.add(result.toMessage());
                     lastResult = result;
 
-                    if (eventConsumer != null) {
-                        eventConsumer.accept(new AgentEvent.RoundEnd(round + 1));
+                    if (roundEvents != null) {
+                        roundEvents.accept(new AgentEvent.RoundEnd(round + 1));
                     }
 
                     if (!result.hasToolCalls()) {
@@ -407,11 +506,11 @@ public class Agent {
                         // legacy 路径保持原有代码顺序与线程语义（工具结果顺序、ToolStart 位置不变）
                         if (parallel) {
                             final List<Message> parentSnapshot = List.copyOf(messages);
-                            final SpanContext llmCtx = tracer != null ? Tracer.current() : null;
+                            final SpanContext llmCtx = observeContent && tracer != null ? Tracer.current() : null;
                             List<ToolCall> realToolCalls = new ArrayList<>();
                             for (ToolCall tc : toolCalls) {
                                 if (skillRegistry != null && skillRegistry.contains(tc.name())) {
-                                    DispatchResult dr = executeSkill(null, tc, traceId, eventConsumer);
+                                    DispatchResult dr = executeSkill(null, tc, traceId, eventConsumer, model);
                                     messages.add(Message.toolResult(tc.id(), dr.toolResultText));
                                     messages.addAll(dr.extraMessages);
                                 } else {
@@ -451,7 +550,7 @@ public class Agent {
                             final List<Message> parentSnapshot = List.copyOf(messages);
                             for (ToolCall tc : toolCalls) {
                                 if (skillRegistry != null && skillRegistry.contains(tc.name())) {
-                                    DispatchResult dr = executeSkill(null, tc, traceId, eventConsumer);
+                                    DispatchResult dr = executeSkill(null, tc, traceId, eventConsumer, model);
                                     messages.add(Message.toolResult(tc.id(), dr.toolResultText));
                                     messages.addAll(dr.extraMessages);
                                     continue;
@@ -476,7 +575,7 @@ public class Agent {
                             String code = preCheckExecution(auth, tc, bgManager);
                             if (code != null) {
                                 String denial = recordDenial(tc, code, traceId, eventConsumer,
-                                        skillRegistry != null && skillRegistry.contains(tc.name()), true);
+                                        skillRegistry != null && skillRegistry.contains(tc.name()), true, observeContent);
                                 toolResultTexts.put(tc.id(), denial);
                             } else {
                                 executableCalls.add(tc);
@@ -485,11 +584,11 @@ public class Agent {
 
                         if (parallel) {
                             final List<Message> parentSnapshot = List.copyOf(messages);
-                            final SpanContext llmCtx = tracer != null ? Tracer.current() : null;
+                            final SpanContext llmCtx = observeContent && tracer != null ? Tracer.current() : null;
                             List<ToolCall> realToolCalls = new ArrayList<>();
                             for (ToolCall tc : executableCalls) {
                                 if (skillRegistry != null && skillRegistry.contains(tc.name())) {
-                                    DispatchResult dr = executeSkill(auth, tc, traceId, eventConsumer);
+                                    DispatchResult dr = executeSkill(auth, tc, traceId, eventConsumer, model);
                                     toolResultTexts.put(tc.id(), dr.toolResultText);
                                     skillExtras.addAll(dr.extraMessages);
                                 } else {
@@ -545,7 +644,7 @@ public class Agent {
                             final List<Message> parentSnapshot = List.copyOf(messages);
                             for (ToolCall tc : executableCalls) {
                                 if (skillRegistry != null && skillRegistry.contains(tc.name())) {
-                                    DispatchResult dr = executeSkill(auth, tc, traceId, eventConsumer);
+                                    DispatchResult dr = executeSkill(auth, tc, traceId, eventConsumer, model);
                                     toolResultTexts.put(tc.id(), dr.toolResultText);
                                     skillExtras.addAll(dr.extraMessages);
                                     continue;
@@ -609,6 +708,35 @@ public class Agent {
         }
     }
 
+    private ChatResult executeAdvancedRequest(RunModelContext model, List<Message> messages, List<Tool> tools,
+                                              Consumer<ChatChunk> chunks) {
+        model.checkActive();
+        try {
+            return Objects.requireNonNull(llm.executeAgentRequest(messages, tools, model.options(), chunks));
+        } catch (AgentContextException failure) {
+            throw model.privateContext() ? failure.copy() : failure;
+        } catch (Exception | Error failure) {
+            if (model.privateContext()) {
+                throw new AgentContextException(AgentContextException.Code.MODEL_REQUEST_FAILED);
+            }
+            throw failure;
+        }
+    }
+
+    private static void emitChunk(Consumer<AgentEvent> events, ChatChunk chunk) {
+        if (chunk.hasContent()) {
+            events.accept(new AgentEvent.TextDelta(chunk.deltaContent()));
+        }
+        if (chunk.hasThinking()) {
+            events.accept(new AgentEvent.ThinkingDelta(chunk.deltaThinking()));
+        }
+        if (chunk.hasToolCalls()) {
+            for (ChatChunk.DeltaToolCall call : chunk.deltaToolCalls()) {
+                events.accept(new AgentEvent.ToolCallDelta(call.index(), call.id(), call.name(), call.argumentsDelta()));
+            }
+        }
+    }
+
     /**
      * 在 tool span 作用域内执行一次工具调用。
      *
@@ -625,7 +753,7 @@ public class Agent {
                                             Message assistantMessage, List<Message> parentMessages, String traceId,
                                             String runId, BackgroundSubAgentManager bgManager,
                                             java.util.function.Consumer<AgentEvent> eventConsumer) {
-        if (tracer == null) {
+        if (tracer == null || bgManager.modelContext().privateContext()) {
             return safeExecute(auth, tc, assistantMessage, parentMessages, traceId, runId, bgManager, eventConsumer);
         }
         Tracer.ScopedSpan toolSpan = parentCtx != null
@@ -658,6 +786,13 @@ public class Agent {
                                     List<Message> parentMessages, String traceId, String runId,
                                     BackgroundSubAgentManager bgManager,
                                     java.util.function.Consumer<AgentEvent> eventConsumer) {
+        RunModelContext model = bgManager.modelContext();
+        model.checkActive();
+        boolean observeContent = !model.privateContext();
+        if (isNestedDelegationTool(tc.name())) {
+            return ToolOutcome.denied(recordDenial(tc, ToolAuthorizationException.CODE_NOT_AVAILABLE,
+                    traceId, eventConsumer, false, false, observeContent));
+        }
         AgentRunContext runContext = auth != null ? auth.context() : null;
         ToolCallContext ctx = runContext != null
                 ? new ToolCallContext(tc.id(), tc.name(), tc.arguments(), assistantMessage, runContext)
@@ -668,19 +803,21 @@ public class Agent {
             String code = auth.checkExecution(tc.name(), currentTargetName(tc, bgManager),
                     currentTargetId(tc, bgManager), tc.id(), tc.arguments(), bgManager);
             if (code != null) {
-                return ToolOutcome.denied(recordDenial(tc, code, traceId, eventConsumer, false, false));
+                return ToolOutcome.denied(recordDenial(tc, code, traceId, eventConsumer, false, false, observeContent));
             }
         }
 
         // 1. callback: onToolStart（唯一触发点；AgentEvent.ToolStart 由 doRunWithLoop 在原位发出）
-        callback.onToolStart(new ToolStartEvent(traceId, tc));
+        if (observeContent) {
+            callback.onToolStart(new ToolStartEvent(traceId, tc));
+        }
 
         // 1b. callback 可能触发动态撤销：在 before 拦截器之前再检查一次，保证拒绝零拦截器副作用
         if (auth != null) {
             String code = auth.checkExecution(tc.name(), currentTargetName(tc, bgManager),
                     currentTargetId(tc, bgManager), tc.id(), tc.arguments(), bgManager);
             if (code != null) {
-                return ToolOutcome.denied(recordDenial(tc, code, traceId, eventConsumer, false, false));
+                return ToolOutcome.denied(recordDenial(tc, code, traceId, eventConsumer, false, false, observeContent));
             }
         }
         long start = System.currentTimeMillis();
@@ -688,12 +825,15 @@ public class Agent {
         try {
             // 2. before 拦截器链（任一 block 即短路）
             for (BeforeToolCall before : beforeInterceptors) {
+                model.checkActive();
                 BeforeResult br = before.before(ctx);
                 if (br.blocked()) {
                     long latencyMs = System.currentTimeMillis() - start;
                     // block 视为错误：触发 onToolError（reason 文本），无 onToolComplete
-                    callback.onToolError(new ToolErrorEvent(traceId, tc.id(), tc.name(), tc.arguments(),
-                            new RuntimeException(br.reason()), latencyMs));
+                    if (observeContent) {
+                        callback.onToolError(new ToolErrorEvent(traceId, tc.id(), tc.name(), tc.arguments(),
+                                new RuntimeException(br.reason()), latencyMs));
+                    }
                     return ToolOutcome.ok(br.reason());
                 }
             }
@@ -703,21 +843,28 @@ public class Agent {
                 String code = auth.checkExecution(tc.name(), currentTargetName(tc, bgManager),
                         currentTargetId(tc, bgManager), tc.id(), tc.arguments(), bgManager);
                 if (code != null) {
-                    return ToolOutcome.denied(recordDenial(tc, code, traceId, eventConsumer, false, false));
+                    return ToolOutcome.denied(recordDenial(tc, code, traceId, eventConsumer, false, false, observeContent));
                 }
             }
 
             // 3. 实际执行（按工具类型五路分流,瑕疵B）
+            model.checkActive();
             String result;
             boolean isError = false;
+            boolean fixedFailure = false;
             try {
-                result = dispatchExecute(auth, tc, assistantMessage, parentMessages, traceId, runId, bgManager, eventConsumer);
+                result = dispatchExecute(auth, tc, assistantMessage, parentMessages, runId, bgManager, eventConsumer);
             } catch (ToolAuthorizationException denial) {
                 // 内部 scoped 入口拒绝：结构化失败，跳过 after、不重试、不被洗白
-                return ToolOutcome.denied(recordDenial(tc, denial.publicCode(), traceId, eventConsumer, false, false));
+                return ToolOutcome.denied(recordDenial(tc, denial.publicCode(), traceId, eventConsumer, false, false, observeContent));
+            } catch (AgentContextException failure) {
+                model.checkActive();
+                result = failure.subAgentMessage();
+                isError = true;
+                fixedFailure = true;
             } catch (Exception execEx) {
-                // 工具/子代理执行错误：软失败（现状语义），仍允许 after 拦截器处理错误结果
-                result = "工具执行失败: " + execEx.getMessage();
+                // Tool errors remain soft failures so that the model can continue.
+                result = observeContent ? "工具执行失败: " + execEx.getMessage() : "[TOOL_FAILED] TOOL_EXECUTION_FAILED";
                 isError = true;
             }
 
@@ -728,29 +875,33 @@ public class Agent {
             }
 
             // 4. after 拦截器链（链式：前一个输出作后一个输入）
-            for (AfterToolCall after : afterInterceptors) {
-                AfterResult ar = after.after(runContext != null
-                        ? new ToolCallContext(tc.id(), tc.name(), tc.arguments(),
-                                assistantMessage, result, isError, runContext)
-                        : new ToolCallContext(tc.id(), tc.name(), tc.arguments(),
-                                assistantMessage, result, isError));
-                if (ar.modified()) {
-                    if (ar.content() != null) {
-                        result = ar.content();
-                    }
-                    if (ar.isError() != null) {
-                        isError = ar.isError();
+            if (!fixedFailure) {
+                for (AfterToolCall after : afterInterceptors) {
+                    AfterResult ar = after.after(runContext != null
+                            ? new ToolCallContext(tc.id(), tc.name(), tc.arguments(),
+                                    assistantMessage, result, isError, runContext)
+                            : new ToolCallContext(tc.id(), tc.name(), tc.arguments(),
+                                    assistantMessage, result, isError));
+                    if (ar.modified()) {
+                        if (ar.content() != null) {
+                            result = ar.content();
+                        }
+                        if (ar.isError() != null) {
+                            isError = ar.isError();
+                        }
                     }
                 }
             }
 
             // 5. callback: onToolComplete 或 onToolError（唯一触发点）
             long latencyMs = System.currentTimeMillis() - start;
-            if (isError) {
-                callback.onToolError(new ToolErrorEvent(traceId, tc.id(), tc.name(), tc.arguments(),
-                        new RuntimeException(result), latencyMs));
-            } else {
-                callback.onToolComplete(new ToolCompleteEvent(traceId, tc.id(), tc.name(), result, latencyMs));
+            if (observeContent) {
+                if (isError) {
+                    callback.onToolError(new ToolErrorEvent(traceId, tc.id(), tc.name(), tc.arguments(),
+                            new RuntimeException(result), latencyMs));
+                } else {
+                    callback.onToolComplete(new ToolCompleteEvent(traceId, tc.id(), tc.name(), result, latencyMs));
+                }
             }
             return ToolOutcome.ok(result);
 
@@ -758,6 +909,9 @@ public class Agent {
             // 拦截器异常：上抛（不静默吞）。callback.onToolError 已在包装前的内层保证触发。
             throw ae;
         } catch (Exception e) {
+            if (!observeContent) {
+                throw new AgentContextException(AgentContextException.Code.RUN_FAILED);
+            }
             // 拦截器异常包装为 AgentException
             long latencyMs = System.currentTimeMillis() - start;
             callback.onToolError(new ToolErrorEvent(traceId, tc.id(), tc.name(), tc.arguments(), e, latencyMs));
@@ -771,16 +925,16 @@ public class Agent {
      */
     private String recordDenial(ToolCall tc, String code, String traceId,
                                 java.util.function.Consumer<AgentEvent> eventConsumer,
-                                boolean isSkill, boolean createOwnSpan) {
+                                boolean isSkill, boolean createOwnSpan, boolean observeContent) {
         String safeHint = ToolAuthorizationException.safeHint(code);
         if (eventConsumer != null) {
             eventConsumer.accept(new AgentEvent.ToolDenied(tc.id(), tc.name(), code, safeHint));
         }
-        Tracer.ScopedSpan span = createOwnSpan && tracer != null
+        Tracer.ScopedSpan span = observeContent && createOwnSpan && tracer != null
                 ? tracer.startSpan(SpanAttributes.SpanType.TOOL, isSkill ? "skill:" + tc.name() : tc.name())
                 : null;
         try {
-            if (!isSkill) {
+            if (observeContent && !isSkill) {
                 callback.onToolError(new ToolErrorEvent(traceId, tc.id(), tc.name(), tc.arguments(),
                         ToolAuthorizationException.denied(code), 0L));
             }
@@ -800,13 +954,15 @@ public class Agent {
      * 授权门禁在 content 读取与消息注入之前执行。
      */
     private DispatchResult executeSkill(RunAuthorization auth, ToolCall tc, String traceId,
-                                        java.util.function.Consumer<AgentEvent> eventConsumer) {
+                                        Consumer<AgentEvent> eventConsumer, RunModelContext model) {
+        boolean observeContent = !model.privateContext();
         if (auth != null) {
             String code = auth.checkExecution(tc.name(), null, null, tc.id(), tc.arguments(), null);
             if (code != null) {
-                return DispatchResult.denied(recordDenial(tc, code, traceId, eventConsumer, true, true));
+                return DispatchResult.denied(recordDenial(tc, code, traceId, eventConsumer, true, true, observeContent));
             }
         }
+        model.checkActive();
         SkillDefinition def = skillRegistry.get(tc.name());
         String content = def.content();
 
@@ -816,7 +972,7 @@ public class Agent {
         }
 
         // D9: trace span(skill 激活节点;复用 TOOL 类型 + span name 区分,design §5.3)
-        Tracer.ScopedSpan skillSpan = tracer != null
+        Tracer.ScopedSpan skillSpan = observeContent && tracer != null
                 ? tracer.startSpan(SpanAttributes.SpanType.TOOL, "skill:" + def.name()) : null;
         try {
             // 双消息注入:tool result(满足 tool-calling 协议)+ 按配置注入的知识。
@@ -938,9 +1094,13 @@ public class Agent {
      * </ol>
      */
     private String dispatchExecute(RunAuthorization auth, ToolCall tc, Message assistantMessage, List<Message> parentMessages,
-                                   String traceId, String runId, BackgroundSubAgentManager bgManager,
+                                   String runId, BackgroundSubAgentManager bgManager,
                                    java.util.function.Consumer<AgentEvent> eventConsumer) {
         AgentRunContext runContext = auth != null ? auth.context() : null;
+        RunModelContext model = bgManager.modelContext();
+        if (subAgent) {
+            return executeToolInSubAgent(tc, runContext, model);
+        }
         // 1. 独立子代理 tool：tool 名即子代理名
         if (toolRegistry.hasSubAgent(tc.name())) {
             SubAgentDefinition def = toolRegistry.getSubAgent(tc.name());
@@ -951,7 +1111,7 @@ public class Agent {
                         parentMessages, runId, tc.name(), tc.arguments(), runContext);
             }
             return executeSubAgentTool(runContext, tc.id(), def, task, assistantMessage, parentMessages,
-                    traceId, runId, false, eventConsumer);
+                    runId, eventConsumer, bgManager.modelContext(), bgManager.parentStreaming());
         }
         // 2. 通用 delegate tool：先解析 agentName 再定位子代理
         if (ToolRegistry.DELEGATE_TOOL_NAME.equals(tc.name())) {
@@ -964,7 +1124,7 @@ public class Agent {
                         parentMessages, runId, tc.name(), tc.arguments(), runContext);
             }
             return executeSubAgentTool(runContext, tc.id(), def, task, assistantMessage, parentMessages,
-                    traceId, runId, false, eventConsumer);
+                    runId, eventConsumer, bgManager.modelContext(), bgManager.parentStreaming());
         }
         // 3. get_subagent_result tool(D3)
         if (ToolRegistry.GET_RESULT_TOOL_NAME.equals(tc.name())) {
@@ -973,7 +1133,7 @@ public class Agent {
             if (auth != null) {
                 return nonDeniedOrThrow(bgManager.getResultScoped(subAgentId, wait, auth, tc.arguments(), tc.id()));
             }
-            return bgManager.getResult(subAgentId, wait);
+            return bgManager.getResultForTool(subAgentId, wait);
         }
         // 4. steer_subagent tool(D6)
         if (ToolRegistry.STEER_TOOL_NAME.equals(tc.name())) {
@@ -984,10 +1144,36 @@ public class Agent {
             }
             return bgManager.steer(subAgentId, message);
         }
-        // 5. 普通工具：legacy 不变；scoped 走带上下文入口（内部同策略门禁为纵深防御）
-        return runContext != null
-                ? toolRegistry.execute(tc.name(), tc.arguments(), runContext)
-                : toolRegistry.execute(tc.name(), tc.arguments());
+        return executeRegisteredTool(tc, runContext, model);
+    }
+
+    private String executeToolInSubAgent(ToolCall call, AgentRunContext context, RunModelContext model) {
+        if (isNestedDelegationTool(call.name())) {
+            throw ToolAuthorizationException.denied(ToolAuthorizationException.CODE_NOT_AVAILABLE);
+        }
+        try {
+            // A child can only use the registry's ordinary handler path, even if a target is published now.
+            return executeRegisteredTool(call, context, model);
+        } catch (IllegalArgumentException | IllegalStateException failure) {
+            if (isNestedDelegationTool(call.name())) {
+                throw ToolAuthorizationException.denied(ToolAuthorizationException.CODE_NOT_AVAILABLE);
+            }
+            throw failure;
+        }
+    }
+
+    private String executeRegisteredTool(ToolCall call, AgentRunContext context, RunModelContext model) {
+        if (model.cancellable()) {
+            return toolRegistry.executeGuarded(call.name(), call.arguments(), context, model::checkActive);
+        }
+        return context != null
+                ? toolRegistry.execute(call.name(), call.arguments(), context)
+                : toolRegistry.execute(call.name(), call.arguments());
+    }
+
+    private boolean isNestedDelegationTool(String name) {
+        return subAgent && (toolRegistry.hasSubAgent(name) || ToolRegistry.DELEGATE_TOOL_NAME.equals(name)
+                || ToolRegistry.GET_RESULT_TOOL_NAME.equals(name) || ToolRegistry.STEER_TOOL_NAME.equals(name));
     }
 
     private String nonDeniedOrThrow(String output) {
@@ -1023,11 +1209,12 @@ public class Agent {
     private String executeSubAgentTool(AgentRunContext runContext, String parentToolCallId,
                                        SubAgentDefinition def, String task,
                                        Message assistantMessage, List<Message> parentMessages,
-                                       String traceId, String runId, boolean background,
-                                       java.util.function.Consumer<AgentEvent> eventConsumer) {
+                                       String runId, Consumer<AgentEvent> eventConsumer,
+                                       RunModelContext parentModel, boolean streaming) {
         String subAgentId = UUID.randomUUID().toString();
         SubAgentResult sr = runSubAgentInternal(runContext, def, task, assistantMessage, parentMessages,
-                runId, background, null, subAgentId, parentToolCallId, eventConsumer);
+                runId, false, null, subAgentId, parentToolCallId, eventConsumer,
+                parentModel.forSubAgent(def), streaming);
         return sr.displayText();
     }
 
@@ -1042,16 +1229,16 @@ public class Agent {
                                              String runId,
                                              java.util.function.Consumer<AgentEvent> eventConsumer) {
         return executeBackgroundSubAgentScoped(null, record, def, task, assistantMessage,
-                parentMessages, runId, eventConsumer);
+                parentMessages, runId, eventConsumer, RunModelContext.LEGACY);
     }
 
     SubAgentResult executeBackgroundSubAgentScoped(AgentRunContext runContext, SubAgentRecord record,
                                                    SubAgentDefinition def, String task,
                                                    Message assistantMessage, List<Message> parentMessages,
                                                    String runId,
-                                                   java.util.function.Consumer<AgentEvent> eventConsumer) {
+                                                   Consumer<AgentEvent> eventConsumer, RunModelContext model) {
         return runSubAgentInternal(runContext, def, task, assistantMessage, parentMessages, runId, true, record,
-                record.id(), record.parentToolCallId(), eventConsumer);
+                record.id(), record.parentToolCallId(), eventConsumer, model, eventConsumer != null);
     }
 
     /**
@@ -1076,7 +1263,8 @@ public class Agent {
                                                Message assistantMessage, List<Message> parentMessages,
                                                String runId, boolean background, SubAgentRecord record,
                                                String subAgentId, String parentToolCallId,
-                                               java.util.function.Consumer<AgentEvent> eventConsumer) {
+                                               Consumer<AgentEvent> eventConsumer, RunModelContext model,
+                                               boolean streaming) {
         // 父 AND 子策略：身份与资源不变，子代理不可提权
         AgentRunContext childContext = runContext == null ? null
                 : runContext.narrow(def.authorizationPolicy() != null
@@ -1138,12 +1326,13 @@ public class Agent {
             childBuilder.skillRegistry(def.skillRegistry());
         }
         // 边界1(SubAgent 全树下钻):录制层不隔离,注入父 tracer + current SpanContext
-        if (tracer != null) {
+        if (!model.privateContext() && tracer != null) {
             SpanContext subParentCtx = Tracer.current();
             if (subParentCtx != null) {
                 childBuilder.trace(tracer.store()).parentSpanContext(subParentCtx);
             }
         }
+        childBuilder.subAgent = true;
         Agent child = childBuilder.build();
 
         // D6 后台模式:把 child 注册到 record(steer 桥接)+ drain 已累积的 steer
@@ -1159,16 +1348,13 @@ public class Agent {
 
         // 3. 运行子代理。父级订阅事件时，子 Agent 走既有 streaming overload，
         // 并将每个内部事件包装为带调用上下文的 SubAgentProgress。
-        java.util.function.Consumer<AgentEvent> childEventConsumer = eventConsumer == null ? null
-                : childEvent -> emitSubAgentProgress(eventConsumer, subAgentId, def.name(), task,
-                        parentToolCallId, background, childEvent);
-        ChatResult childResult = childEventConsumer != null
-                ? (childContext != null
-                        ? child.runWithContext(childContext, childMessages, childEventConsumer)
-                        : child.run(childMessages, childEventConsumer))
-                : (childContext != null
-                        ? child.runWithContext(childContext, childMessages)
-                        : child.run(childMessages));
+        Consumer<AgentEvent> childEvents = !streaming ? null : model.privateContext() ? event -> {}
+                : event -> emitSubAgentProgress(eventConsumer, subAgentId, def.name(), task,
+                        parentToolCallId, background, event);
+        ChatResult childResult = child.runInternal(model, childEvents, () -> {
+            model.requireSupported(childLlm);
+            return child.doRunWithLoop(childContext, new ArrayList<>(childMessages), childEvents, model);
+        });
         String content = childResult.content() != null ? childResult.content() : "";
 
         // 4. D7 resume:存回历史(去掉 systemPrompt)
@@ -1244,6 +1430,27 @@ public class Agent {
         tools.addAll(filterTools(toolRegistry.getRegularTools(), null, auth));
 
         Set<String> allowedTargets = new LinkedHashSet<>();
+        Map<String, Set<String>> controlTargets = new java.util.LinkedHashMap<>();
+        if (!subAgent) {
+            addSubAgentTools(tools, auth, allowedTargets, controlTargets);
+        }
+
+        // skill:无参数 function 拼在末尾(skillRegistry==null 时跳过,零影响)
+        if (skillRegistry != null) {
+            tools.addAll(filterTools(skillRegistry.getSkillTools(), null, auth));
+        }
+        if (auth != null) {
+            Set<String> allowedTools = new LinkedHashSet<>();
+            for (Tool t : tools) {
+                allowedTools.add(t.name());
+            }
+            auth.snapshot(allowedTools, allowedTargets, controlTargets);
+        }
+        return tools;
+    }
+
+    private void addSubAgentTools(List<Tool> tools, RunAuthorization auth, Set<String> allowedTargets,
+                                   Map<String, Set<String>> controlTargets) {
         if (auth != null) {
             for (String name : toolRegistry.subAgentNames()) {
                 String exposedTool = subAgentExposureMode == SubAgentExposureMode.DELEGATE
@@ -1270,7 +1477,6 @@ public class Agent {
             }
         }
         // 控制工具按「控制工具名 + 具体子代理目标」分别发现授权；仅对存在允许目标的控制工具暴露
-        Map<String, Set<String>> controlTargets = new java.util.LinkedHashMap<>();
         List<Tool> control = auth != null
                 ? toolRegistry.getSubAgentControlTools(new ArrayList<>(allowedTargets))
                 : toolRegistry.getSubAgentControlTools();
@@ -1290,18 +1496,6 @@ public class Agent {
                 tools.add(t);
             }
         }
-        // skill:无参数 function 拼在末尾(skillRegistry==null 时跳过,零影响)
-        if (skillRegistry != null) {
-            tools.addAll(filterTools(skillRegistry.getSkillTools(), null, auth));
-        }
-        if (auth != null) {
-            Set<String> allowedTools = new LinkedHashSet<>();
-            for (Tool t : tools) {
-                allowedTools.add(t.name());
-            }
-            auth.snapshot(allowedTools, allowedTargets, controlTargets);
-        }
-        return tools;
     }
 
     private static List<Tool> filterTools(List<Tool> candidates, String targetName, RunAuthorization auth) {
@@ -1465,8 +1659,11 @@ public class Agent {
         private int graceTurns = DEFAULT_GRACE_TURNS;   // D9:默认 3;0 = 禁用 graceful(回退0.9.0硬截断抛异常)
         private ChainCallback callback;
         private ChatMemory memory;
+        private ContextProvider contextProvider;
+        private TokenBudget tokenBudget;
         private Executor executor = ForkJoinPool.commonPool();
         private SubAgentExposureMode subAgentExposureMode = SubAgentExposureMode.DIRECT;
+        private boolean subAgent;
         private final List<BeforeToolCall> beforeInterceptors = new ArrayList<>();
         private final List<AfterToolCall> afterInterceptors = new ArrayList<>();
 
@@ -1499,6 +1696,18 @@ public class Agent {
 
         public Builder systemPrompt(String systemPrompt) {
             this.systemPrompt = systemPrompt;
+            return this;
+        }
+
+        /** Loads dynamic context only for top-level scoped runs. */
+        public Builder contextProvider(ContextProvider provider) {
+            this.contextProvider = Objects.requireNonNull(provider, "provider");
+            return this;
+        }
+
+        /** Checks each request against the active model's context window. */
+        public Builder tokenBudget(TokenBudget budget) {
+            this.tokenBudget = Objects.requireNonNull(budget, "budget");
             return this;
         }
 

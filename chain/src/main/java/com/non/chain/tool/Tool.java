@@ -22,8 +22,12 @@ public class Tool {
     private Tool(String name, String description, Map<String, Property> properties, List<String> required) {
         this.name = name;
         this.description = description;
-        this.properties = properties;
-        this.required = required;
+        this.properties = new LinkedHashMap<>();
+        properties.forEach((key, value) -> {
+            List<String> enumValues = value.enumValues == null ? null : new ArrayList<>(value.enumValues);
+            this.properties.put(key, new Property(value.type, value.description, enumValues, value.items));
+        });
+        this.required = new ArrayList<>(required);
     }
 
     public String name() {

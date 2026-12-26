@@ -33,6 +33,7 @@ public final class SubAgentRecord {
     private volatile Instant completedAt;
     private volatile SubAgentStatus status = SubAgentStatus.RUNNING;
     private volatile String result;             // 子代理最终文本
+    private AgentContextException.Code requestFailureCode;  // Published with the terminal status.
     private volatile boolean resultConsumed;     // 是否已被 join/get_subagent_result 消费
     private final BlockingQueue<String> pendingSteers = new LinkedBlockingQueue<>();  // D6
     private volatile Agent childAgent;           // D6 steer 桥接:运行中的子代理实例
@@ -88,6 +89,10 @@ public final class SubAgentRecord {
 
     public String result() {
         return result;
+    }
+
+    AgentContextException.Code requestFailureCode() {
+        return requestFailureCode;
     }
 
     public boolean resultConsumed() {
@@ -156,9 +161,15 @@ public final class SubAgentRecord {
 
     /** 标记失败 */
     public void markFailed(Throwable error) {
-        this.status = SubAgentStatus.FAILED;
-        this.result = "后台子代理执行失败: " + (error != null ? error.getMessage() : "未知错误");
+        if (error instanceof AgentContextException) {
+            AgentContextException requestFailure = (AgentContextException) error;
+            this.requestFailureCode = requestFailure.code();
+            this.result = requestFailure.subAgentMessage();
+        } else {
+            this.result = "后台子代理执行失败: " + (error != null ? error.getMessage() : "未知错误");
+        }
         this.completedAt = Instant.now();
+        this.status = SubAgentStatus.FAILED;
         this.future.completeExceptionally(error != null ? error : new RuntimeException(this.result));
     }
 
