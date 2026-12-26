@@ -1,9 +1,9 @@
 {
   "name": "12-26-p0-02-nonchain-1-0",
   "title": "P0-02 确认 Nonchain 1.0 模块边界、依赖图和升级影响",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-12-26",
-  "completed_at": null,
+  "completed_at": "2026-12-26",
   "branch": "main",
   "parent": null,
   "notes": "",
