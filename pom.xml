@@ -101,11 +101,22 @@
     </plugins>
   </build>
 
-  <!-- Release profile: sources, javadoc, GPG signing, and Central Portal upload.
-       Activate with: mvn clean deploy -P release
-       Requires ~/.m2/settings.xml with <server><id>central</id> ... </server>
-       holding a Sonatype Central Portal User Token, plus a default GPG key. -->
   <profiles>
+    <!-- Run the migration baseline on all JDKs and include 1.0 on Java 21+. -->
+    <profile>
+      <id>nonchain-1.0</id>
+      <activation>
+        <jdk>[21,)</jdk>
+      </activation>
+      <modules>
+        <module>nonchain-parent</module>
+      </modules>
+    </profile>
+
+    <!-- Release profile: sources, javadoc, GPG signing, and Central Portal upload.
+         Activate with: mvn clean deploy -P release
+         Requires ~/.m2/settings.xml with <server><id>central</id> ... </server>
+         holding a Sonatype Central Portal User Token, plus a default GPG key. -->
     <profile>
       <id>release</id>
       <properties>
