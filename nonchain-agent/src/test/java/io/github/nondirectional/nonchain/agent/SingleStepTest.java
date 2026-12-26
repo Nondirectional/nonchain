@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
@@ -100,7 +101,7 @@ class SingleStepTest {
 
     private void verifyPreparation(ModelCapabilities configured, ModelCapabilities published, boolean image,
                                    UnaryOperator<ModelRequest> prepare, boolean allowed) {
-        var sent = new AtomicBoolean();
+        var sent = new AtomicInteger();
         var cancelled = new AtomicBoolean();
         ChatModel custom = new ChatModel() {
             @Override
@@ -120,7 +121,7 @@ class SingleStepTest {
 
             @Override
             public ModelResponse generate(ModelRequest request) {
-                sent.set(true);
+                sent.incrementAndGet();
                 assertEquals(!image, request.privateContext());
                 cancelled.set(true);
                 assertTrue(request.cancellation().isCancelled());
@@ -140,7 +141,7 @@ class SingleStepTest {
         var result = runtime.run(spec, request);
         assertEquals(allowed ? RunStatus.COMPLETED : RunStatus.FAILED, result.status());
         assertEquals(allowed ? 1 : 0, result.steps().size());
-        assertEquals(allowed, sent.get());
+        assertEquals(allowed ? 1 : 0, sent.get());
         assertEquals(published.contextWindow(), result.contextWindow());
     }
 
@@ -182,10 +183,15 @@ class SingleStepTest {
     @Test
     void neverExecutesAnUndeclaredAction() {
         var tool = ModelResponse.tools(List.of(new ToolCall("1", "never", "private-arguments")));
-        var spec = AgentSpec.builder().name("agent").model(ScriptedChatModel.of(tool)).build();
+        var model = ScriptedChatModel.of(tool, ModelResponse.text("no access"));
+        var spec = AgentSpec.builder().name("agent").model(model).build();
         var result = runtime.run(spec, request());
-        assertEquals(RunStatus.FAILED, result.status());
-        assertEquals(RunFailure.UNEXPECTED_TOOL_CALL, result.failure().orElseThrow());
+        assertEquals(RunStatus.COMPLETED, result.status());
+        assertEquals(new ToolResult.Denied(ToolResult.DenialCode.TOOL_NOT_AVAILABLE),
+                result.steps().getFirst().toolResults().getFirst().result());
+        assertEquals(Message.toolResult("1", "TOOL_NOT_AVAILABLE"),
+                model.calls().getLast().request().messages().getLast());
+        model.assertExhausted();
         assertFalse(result.toString().contains("private-"));
     }
 
