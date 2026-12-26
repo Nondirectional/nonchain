@@ -340,4 +340,27 @@ public interface AgentEvent {
         public String skillName() { return skillName; }
         public int contentLength() { return contentLength; }
     }
+
+    /**
+     * 工具/子代理/Skill 授权拒绝事件。只含固定公开拒绝码与安全提示，
+     * 不含工具参数、私有诊断、身份或资源句柄。
+     */
+    class ToolDenied implements AgentEvent {
+        private final String toolCallId;
+        private final String toolName;
+        private final String publicCode;
+        private final String message;
+
+        public ToolDenied(String toolCallId, String toolName, String publicCode, String message) {
+            this.toolCallId = toolCallId;
+            this.toolName = toolName;
+            this.publicCode = publicCode;
+            this.message = message;
+        }
+
+        public String toolCallId() { return toolCallId; }
+        public String toolName() { return toolName; }
+        public String publicCode() { return publicCode; }
+        public String message() { return message; }
+    }
 }

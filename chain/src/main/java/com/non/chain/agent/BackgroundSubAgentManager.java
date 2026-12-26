@@ -2,6 +2,7 @@ package com.non.chain.agent;
 
 import com.non.chain.Message;
 import com.non.chain.callback.ChainCallbackUtil;
+import com.non.chain.callback.ChainTrace;
 import com.non.chain.memory.ChatMemoryStore;
 import com.non.chain.provider.LLM;
 import com.non.chain.tool.ToolRegistry;
@@ -41,6 +42,8 @@ public class BackgroundSubAgentManager implements AutoCloseable {
     private final int spawnCeiling;
     private final Consumer<AgentEvent> eventSink;
     private final long awaitTimeoutMs;
+    private final String traceId;
+    private final RunAuthorization initialAuthorization;
 
     private final Map<String, SubAgentRecord> running = new ConcurrentHashMap<>();
     private final Deque<QueuedSpawn> pending = new ConcurrentLinkedDeque<>();
@@ -52,6 +55,14 @@ public class BackgroundSubAgentManager implements AutoCloseable {
     public BackgroundSubAgentManager(Agent parentAgent, int maxRunning, int spawnCeiling,
                                      ExecutorService bgExecutor, Consumer<AgentEvent> eventSink,
                                      long awaitTimeoutMs) {
+        this(parentAgent, maxRunning, spawnCeiling, bgExecutor, eventSink, awaitTimeoutMs,
+                ChainTrace.get(), null);
+    }
+
+    /** scoped 构造：捕获父 traceId 供后台 worker 关联，不把身份放进 ThreadLocal。 */
+    BackgroundSubAgentManager(Agent parentAgent, int maxRunning, int spawnCeiling,
+                              ExecutorService bgExecutor, Consumer<AgentEvent> eventSink,
+                              long awaitTimeoutMs, String traceId, RunAuthorization initialAuthorization) {
         this.parentAgent = parentAgent;
         this.maxRunning = maxRunning;
         this.spawnCeiling = spawnCeiling;
@@ -59,6 +70,13 @@ public class BackgroundSubAgentManager implements AutoCloseable {
                 : Executors.newFixedThreadPool(maxRunning);
         this.eventSink = eventSink;
         this.awaitTimeoutMs = awaitTimeoutMs;
+        this.traceId = traceId;
+        this.initialAuthorization = initialAuthorization;
+    }
+
+    /** 仅查询本次 run 内的后台记录；返回 null 表示伪造或跨 run ID。 */
+    SubAgentRecord findRecord(String id) {
+        return id == null ? null : allRecords.get(id);
     }
 
     /**
@@ -80,6 +98,31 @@ public class BackgroundSubAgentManager implements AutoCloseable {
 
     public synchronized String spawn(String parentToolCallId, SubAgentDefinition def, String task, Message assistantMsg,
                                      List<Message> parentSnapshot, String parentRunId) {
+        return spawnScoped(parentToolCallId, def, task, assistantMsg, parentSnapshot, parentRunId,
+                initialAuthorization, def.name(), task, null);
+    }
+
+    /** scoped spawn：在创建记录/派发前，对具体子代理目标与本次 run 再次授权。 */
+    synchronized String spawnScoped(String parentToolCallId, SubAgentDefinition def, String task,
+                                    Message assistantMsg, List<Message> parentSnapshot, String parentRunId,
+                                    RunAuthorization auth, String exposedToolName,
+                                    String spawnArguments, AgentRunContext runContext) {
+        if (auth != null) {
+            String code = auth.checkExecution(exposedToolName, def.name(), null,
+                    parentToolCallId, spawnArguments, this);
+            if (code != null) {
+                return ToolAuthorizationException.formatDenial(code);
+            }
+        }
+        return spawnInternal(parentToolCallId, def, task, assistantMsg, parentSnapshot, parentRunId,
+                auth, exposedToolName, spawnArguments, runContext);
+    }
+
+    private synchronized String spawnInternal(String parentToolCallId, SubAgentDefinition def, String task,
+                                              Message assistantMsg, List<Message> parentSnapshot,
+                                              String parentRunId, RunAuthorization auth,
+                                              String exposedToolName, String spawnArguments,
+                                              AgentRunContext runContext) {
         if (closed) {
             return "后台管理器已关闭,拒绝新任务";
         }
@@ -91,27 +134,65 @@ public class BackgroundSubAgentManager implements AutoCloseable {
 
         CompletableFuture<SubAgentResult> future = new CompletableFuture<>();
         SubAgentRecord record = new SubAgentRecord(def.name(), task, parentToolCallId, future);
+        record.delegationToolName(exposedToolName);
+        record.delegationArguments(spawnArguments);
         allRecords.put(record.id(), record);
         emit(new AgentEvent.SubAgentSpawned(record.id(), def.name(), task, true));
 
         // D4 运行上限:超了进队列,否则立即提交
         if (running.size() < maxRunning) {
-            submitToExecutor(record, def, task, assistantMsg, parentSnapshot, parentRunId);
+            submitToExecutor(record, def, task, assistantMsg, parentSnapshot, parentRunId,
+                    auth, exposedToolName, spawnArguments, runContext);
         } else {
-            pending.addLast(new QueuedSpawn(record, def, task, assistantMsg, parentSnapshot, parentRunId));
+            pending.addLast(new QueuedSpawn(record, def, task, assistantMsg, parentSnapshot, parentRunId,
+                    auth, exposedToolName, spawnArguments, runContext));
         }
         return String.format(SPAWN_RESULT_TEMPLATE, record.id(), def.name());
     }
 
     /** 提交后台任务到 executor */
     private void submitToExecutor(SubAgentRecord record, SubAgentDefinition def, String task,
-                                  Message assistantMsg, List<Message> parentSnapshot, String parentRunId) {
+                                  Message assistantMsg, List<Message> parentSnapshot, String parentRunId,
+                                  RunAuthorization auth, String exposedToolName,
+                                  String spawnArguments, AgentRunContext runContext) {
         running.put(record.id(), record);
-        emit(new AgentEvent.SubAgentStarted(record.id(), def.name()));
+        if (auth == null) {
+            // legacy 保持原生命周期：同步在调用线程发 SubAgentStarted（spawn 返回前）
+            emit(new AgentEvent.SubAgentStarted(record.id(), def.name()));
+        }
         bgExecutor.submit(() -> {
+            String prevTrace = ChainTrace.get();
+            if (traceId != null) {
+                ChainTrace.set(traceId);
+            }
             try {
-                SubAgentResult sr = parentAgent.executeBackgroundSubAgent(
-                        record, def, task, assistantMsg, parentSnapshot, parentRunId, this::emit);
+                if (closed || record.future().isCancelled()) {
+                    record.cancelBeforeStart();
+                    onTaskDone(record);
+                    return;
+                }
+                // worker 线性化点：实际启动子代理 LLM/工具前，基于原快照与最新策略复查。
+                // 已接受的记录与 SubAgentSpawned 不回滚，但撤销时绝不伪发 SubAgentStarted/Completed。
+                if (auth != null) {
+                    String code = auth.checkExecution(exposedToolName, def.name(), null,
+                            record.parentToolCallId(), spawnArguments, this);
+                    if (code != null) {
+                        String fixed = ToolAuthorizationException.formatDenial(code);
+                        record.prepareDenied(fixed);
+                        onTaskDone(record);
+                        record.completeDenied(fixed);
+                        emit(new AgentEvent.ToolDenied(record.parentToolCallId(), exposedToolName,
+                                code, ToolAuthorizationException.safeHint(code)));
+                        emit(new AgentEvent.SubAgentFailed(record.id(), def.name(),
+                                ToolAuthorizationException.denied(code)));
+                        return;
+                    }
+                }
+                if (auth != null) {
+                    emit(new AgentEvent.SubAgentStarted(record.id(), def.name()));
+                }
+                SubAgentResult sr = parentAgent.executeBackgroundSubAgentScoped(
+                        runContext, record, def, task, assistantMsg, parentSnapshot, parentRunId, this::emit);
                 record.markCompleted(sr);
                 onTaskDone(record);
                 emit(new AgentEvent.SubAgentCompleted(record.id(), def.name(),
@@ -120,16 +201,21 @@ public class BackgroundSubAgentManager implements AutoCloseable {
                 record.markFailed(e);
                 onTaskDone(record);
                 emit(new AgentEvent.SubAgentFailed(record.id(), def.name(), e));
+            } finally {
+                if (prevTrace != null) {
+                    ChainTrace.set(prevTrace);
+                } else {
+                    ChainTrace.clear();
+                }
             }
         });
     }
 
-    /** 任务完成回调:从 running 移除,加入 completedUnconsumed,drain 队列 */
-    private void onTaskDone(SubAgentRecord record) {
+    /** 任务完成回调：在锁内原子完成「移出 running + 排空 pending」，避免 running 瞬时为空被 close。 */
+    private synchronized void onTaskDone(SubAgentRecord record) {
         if (!record.resultConsumed()) {
             completedUnconsumed.add(record);
         }
-        // 先登记 completed，再移除 running，避免父循环在两步之间观察到“无运行且无完成”。
         running.remove(record.id());
         drainPending();
     }
@@ -139,7 +225,8 @@ public class BackgroundSubAgentManager implements AutoCloseable {
         while (running.size() < maxRunning && !pending.isEmpty()) {
             QueuedSpawn q = pending.pollFirst();
             if (q != null) {
-                submitToExecutor(q.record, q.def, q.task, q.assistantMsg, q.parentSnapshot, q.parentRunId);
+                submitToExecutor(q.record, q.def, q.task, q.assistantMsg, q.parentSnapshot, q.parentRunId,
+                        q.auth, q.exposedToolName, q.spawnArguments, q.runContext);
             }
         }
     }
@@ -148,19 +235,37 @@ public class BackgroundSubAgentManager implements AutoCloseable {
      * 轮末 join(D3):收集已完成未消费的结果,合并成 JoinResult。
      * 不阻塞,不 spawn 新任务(死循环防护)。
      */
+    /** 向后兼容 joinCompleted（无授权过滤）。 */
     public JoinResult joinCompleted() {
+        return joinCompleted(null);
+    }
+
+    JoinResult joinCompleted(RunAuthorization auth) {
         if (completedUnconsumed.isEmpty()) {
             return JoinResult.empty();
         }
         List<SubAgentRecord> batch = new ArrayList<>();
+        java.util.Map<String, String> overrides = new java.util.HashMap<>();
         for (SubAgentRecord r : completedUnconsumed) {
             if (!r.resultConsumed()) {
                 batch.add(r);
+                String code = auth != null
+                        ? auth.checkImplicitDelivery(r.delegationToolName(), r.name(), r.id(),
+                                r.parentToolCallId(), r.delegationArguments(), this)
+                        : null;
+                if (code != null) {
+                    // 被拒记录只注入固定安全说明、不泄露原结果，并标记已消费避免重复 join
+                    overrides.put(r.id(), ToolAuthorizationException.formatDenial(code));
+                    emit(new AgentEvent.ToolDenied(r.parentToolCallId(),
+                            r.delegationToolName() != null ? r.delegationToolName() : r.name(),
+                            code, ToolAuthorizationException.safeHint(code)));
+                }
                 r.markConsumed();
             }
         }
         completedUnconsumed.clear();
-        return new JoinResult(batch, false);
+        return auth == null ? new JoinResult(batch, false)
+                : JoinResult.ofFiltered(batch, overrides, false);
     }
 
     /**
@@ -168,26 +273,46 @@ public class BackgroundSubAgentManager implements AutoCloseable {
      * 超时后强制取消未完成的,允许 Complete。
      */
     public JoinResult awaitAll(long timeoutMs) {
-        // 等待所有 running 完成
+        return awaitAll(timeoutMs, null);
+    }
+
+    JoinResult awaitAll(long timeoutMs, RunAuthorization auth) {
+        // 循环等待直到队列与运行集合都排空或超时（不持 manager 锁阻塞，避免死锁）
         long deadline = System.currentTimeMillis() + timeoutMs;
-        for (SubAgentRecord r : new ArrayList<>(running.values())) {
-            long remain = deadline - System.currentTimeMillis();
-            if (remain <= 0) break;
-            try {
-                r.future().get(remain, TimeUnit.MILLISECONDS);
-            } catch (Exception ignored) {
-                // 超时或中断:继续
+        while (hasRunning() && System.currentTimeMillis() < deadline) {
+            List<SubAgentRecord> snapshot;
+            synchronized (this) {
+                snapshot = new ArrayList<>(running.values());
+            }
+            if (snapshot.isEmpty()) {
+                Thread.yield();
+                continue;
+            }
+            for (SubAgentRecord r : snapshot) {
+                long remain = deadline - System.currentTimeMillis();
+                if (remain <= 0) break;
+                try {
+                    r.future().get(remain, TimeUnit.MILLISECONDS);
+                } catch (Exception ignored) {
+                    // 超时或中断:继续
+                }
             }
         }
-        boolean timeout = !running.isEmpty();
+        boolean timeout = hasRunning();
         if (timeout) {
-            // 取消未完成的
-            for (SubAgentRecord r : new ArrayList<>(running.values())) {
-                r.future().cancel(true);
-                running.remove(r.id());
+            synchronized (this) {
+                for (SubAgentRecord r : new ArrayList<>(running.values())) {
+                    r.future().cancel(true);
+                    running.remove(r.id());
+                }
+                // 超时后尚未启动的排队任务不再拉起，避免后续 drain 在超时后启动或永久滞留
+                QueuedSpawn q;
+                while ((q = pending.pollFirst()) != null) {
+                    q.record.cancelBeforeStart();
+                }
             }
         }
-        return joinCompleted();
+        return joinCompleted(auth);
     }
 
     /**
@@ -243,22 +368,93 @@ public class BackgroundSubAgentManager implements AutoCloseable {
         return "已向后台子代理 \"" + r.name() + "\" 注入转向消息";
     }
 
+    /** scoped getResult：开始与等待完成后（markConsumed 前）均重新授权，拒绝只返回固定安全文本。 */
+    String getResultScoped(String id, boolean wait, RunAuthorization auth, String arguments, String toolCallId) {
+        SubAgentRecord r = allRecords.get(id);
+        if (r == null) {
+            return ToolAuthorizationException.formatDenial(ToolAuthorizationException.CODE_TARGET_NOT_FOUND);
+        }
+        String code = controlCheck(auth, ToolRegistry.GET_RESULT_TOOL_NAME, r, id, arguments, toolCallId);
+        if (code != null) {
+            return ToolAuthorizationException.formatDenial(code);
+        }
+        if (wait && !r.isDone()) {
+            try {
+                r.future().get(awaitTimeoutMs, TimeUnit.MILLISECONDS);
+            } catch (Exception e) {
+                return "等待后台子代理 \"" + r.name() + "\" 超时或中断。当前状态: " + r.status();
+            }
+        }
+        // 等待完成后再次检查，避免等待期间动态撤销仍消费并泄露结果
+        code = controlCheck(auth, ToolRegistry.GET_RESULT_TOOL_NAME, r, id, arguments, toolCallId);
+        if (code != null) {
+            return ToolAuthorizationException.formatDenial(code);
+        }
+        r.markConsumed();
+        if (!r.isDone()) {
+            return "子代理 \"" + r.name() + "\" 仍在运行(id=" + id + ")。请稍后再查。";
+        }
+        String base = r.result() != null ? r.result() : "(无输出)";
+        return "子代理 \"" + r.name() + "\" [" + r.status() + "] id=" + id + ":\n" + base;
+    }
+
+    /** scoped steer：在调用与入队前按本次 run 记录与当前策略复查。 */
+    String steerScoped(String id, String message, RunAuthorization auth, String arguments, String toolCallId) {
+        SubAgentRecord r = allRecords.get(id);
+        if (r == null) {
+            return ToolAuthorizationException.formatDenial(ToolAuthorizationException.CODE_TARGET_NOT_FOUND);
+        }
+        String code = controlCheck(auth, ToolRegistry.STEER_TOOL_NAME, r, id, arguments, toolCallId);
+        if (code != null) {
+            return ToolAuthorizationException.formatDenial(code);
+        }
+        if (r.isDone()) {
+            return "子代理 \"" + r.name() + "\" 已完成,无法 steer";
+        }
+        Agent child = r.childAgent();
+        if (child != null) {
+            try {
+                child.steer(message);
+                emit(new AgentEvent.SubAgentSteered(id, message));
+                return "已向后台子代理 \"" + r.name() + "\" 注入转向消息";
+            } catch (Exception ignored) {
+                // 回退到 record 队列前再查一次
+            }
+        }
+        code = controlCheck(auth, ToolRegistry.STEER_TOOL_NAME, r, id, arguments, toolCallId);
+        if (code != null) {
+            return ToolAuthorizationException.formatDenial(code);
+        }
+        r.pendingSteers().add(message);
+        emit(new AgentEvent.SubAgentSteered(id, message));
+        return "已向后台子代理 \"" + r.name() + "\" 注入转向消息";
+    }
+
+    private String controlCheck(RunAuthorization auth, String toolName, SubAgentRecord r,
+                                String id, String arguments, String toolCallId) {
+        if (auth == null) {
+            return null;
+        }
+        return auth.checkExecution(toolName, r.name(), r.id(), toolCallId, arguments, this);
+    }
+
     /** 是否有未完成的后台任务 */
-    public boolean hasRunning() {
+    public synchronized boolean hasRunning() {
         return !running.isEmpty() || !pending.isEmpty();
     }
 
     /** run() 结束清理(D2):取消未完成 + 关闭线程池 */
     @Override
     public void close() {
-        closed = true;
-        // 取消所有 running
-        for (SubAgentRecord r : new ArrayList<>(running.values())) {
-            r.future().cancel(true);
+        synchronized (this) {
+            closed = true;
+            for (SubAgentRecord r : new ArrayList<>(running.values())) {
+                r.future().cancel(true);
+            }
+            running.clear();
+            pending.clear();
+            bgExecutor.shutdown();
         }
-        running.clear();
-        pending.clear();
-        bgExecutor.shutdown();
         try {
             bgExecutor.awaitTermination(2, TimeUnit.SECONDS);
         } catch (InterruptedException ignored) {
@@ -289,15 +485,25 @@ public class BackgroundSubAgentManager implements AutoCloseable {
         final Message assistantMsg;
         final List<Message> parentSnapshot;
         final String parentRunId;
+        final RunAuthorization auth;
+        final String exposedToolName;
+        final String spawnArguments;
+        final AgentRunContext runContext;
 
         QueuedSpawn(SubAgentRecord record, SubAgentDefinition def, String task,
-                    Message assistantMsg, List<Message> parentSnapshot, String parentRunId) {
+                    Message assistantMsg, List<Message> parentSnapshot, String parentRunId,
+                    RunAuthorization auth, String exposedToolName, String spawnArguments,
+                    AgentRunContext runContext) {
             this.record = record;
             this.def = def;
             this.task = task;
             this.assistantMsg = assistantMsg;
             this.parentSnapshot = parentSnapshot;
             this.parentRunId = parentRunId;
+            this.auth = auth;
+            this.exposedToolName = exposedToolName;
+            this.spawnArguments = spawnArguments;
+            this.runContext = runContext;
         }
     }
 }

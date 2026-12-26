@@ -337,5 +337,6 @@ String json = "{\"city\":\"北京\",\"points\":[12,34],\"config\":{\"k\":\"v\"}}
 
 - [注解方式定义工具](./annotation.md) - @ToolDef 和 @ToolParam 注解详解
 - [流式 API 定义工具](./fluent-api.md) - register().param().handle() 链式 API
+- [运行上下文与工具权限](./run-context-authorization.md) - 宿主身份、类型安全资源句柄与发现/执行双重授权（含 scoped `execute(name, args, context)`）
 - [Message 消息模型](../llm/message.md) - Message 类和工具调用消息
 - [DashscopeLLM](../llm/dashscope-llm.md) - LLM 的 chat() 方法与工具集成

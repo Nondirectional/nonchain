@@ -3,7 +3,11 @@ package com.non.chain.tool;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.non.chain.agent.AgentRunContext;
 import com.non.chain.agent.SubAgentDefinition;
+import com.non.chain.agent.ToolAuthorizationDecision;
+import com.non.chain.agent.ToolAuthorizationException;
+import com.non.chain.agent.ToolAuthorizationRequest;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Method;
@@ -139,6 +143,10 @@ public class ToolRegistry {
                 Type[] genericTypes = entry.method.getGenericParameterTypes();
                 for (int i = 0; i < params.length; i++) {
                     Parameter param = params[i];
+                    // AgentRunContext 只由宿主框架注入，不进入工具 schema
+                    if (param.getType() == AgentRunContext.class) {
+                        continue;
+                    }
                     ToolParam tp = param.getAnnotation(ToolParam.class);
                     String paramName = tp != null ? tp.name() : param.getName();
                     String paramDesc = tp != null ? tp.description() : "";
@@ -181,12 +189,18 @@ public class ToolRegistry {
      * 为已注册子代理名的枚举。含可选 {@code run_in_background}(D11)。无子代理时返回空 Optional。
      */
     public java.util.Optional<Tool> getDelegateSubAgentTool() {
-        if (subAgents.isEmpty()) {
+        return getDelegateSubAgentTool(subAgentNames());
+    }
+
+    /** DELEGATE 模式：仅把允许列表中的子代理名写入 agentName enum。 */
+    public java.util.Optional<Tool> getDelegateSubAgentTool(List<String> allowedNames) {
+        List<String> names = allowedNames != null ? allowedNames : subAgentNames();
+        if (names.isEmpty()) {
             return java.util.Optional.empty();
         }
         Tool tool = Tool.builder(DELEGATE_TOOL_NAME)
                 .description("将任务委派给已注册的子代理")
-                .addProperty("agentName", "string", "目标子代理名称", true, subAgentNames())
+                .addProperty("agentName", "string", "目标子代理名称", true, names)
                 .addProperty("task", "string", "委派任务", true)
                 .addProperty("run_in_background", "boolean", "是否后台执行(默认 false)", false)
                 .build();
@@ -198,7 +212,13 @@ public class ToolRegistry {
      * 无子代理时返回空 list(不暴露这两个工具)。
      */
     public List<Tool> getSubAgentControlTools() {
-        if (subAgents.isEmpty()) {
+        return getSubAgentControlTools(subAgentNames());
+    }
+
+    /** 仅在存在允许子代理时暴露 get_subagent_result + steer_subagent。 */
+    public List<Tool> getSubAgentControlTools(List<String> allowedNames) {
+        List<String> names = allowedNames != null ? allowedNames : subAgentNames();
+        if (names.isEmpty()) {
             return new ArrayList<>();
         }
         List<Tool> tools = new ArrayList<>();
@@ -234,6 +254,25 @@ public class ToolRegistry {
      * @return 工具执行结果
      */
     public String execute(String name, String arguments) {
+        return executeInternal(name, arguments, null, false);
+    }
+
+    /**
+     * 带宿主运行上下文的执行入口（非 Agent 后门）：context 为 null 明确拒绝；
+     * 实际调用前执行同一 Pure/幂等策略门禁，拒绝抛固定公开码的
+     * {@link ToolAuthorizationException}，不执行任何 handler。
+     *
+     * <p>需要工具结果级 {@code AgentEvent.ToolDenied} 与拦截器保护时，
+     * 应使用 {@code Agent.runWithContext(context, ...)}。</p>
+     */
+    public String execute(String name, String arguments, AgentRunContext context) {
+        if (context == null) {
+            throw new IllegalArgumentException("AgentRunContext 不能为空");
+        }
+        return executeInternal(name, arguments, context, true);
+    }
+
+    private String executeInternal(String name, String arguments, AgentRunContext context, boolean authorize) {
         // 子代理与 delegate tool 仅支持在 Agent 自动循环中执行（需要父上下文/cb 隔离）。
         // 手写 registry.execute(...) 直接调用时 fail-fast，避免产生语义不完整的降级行为。
         if (subAgents.containsKey(name)) {
@@ -252,14 +291,33 @@ public class ToolRegistry {
         if (entry == null) {
             throw new IllegalArgumentException("未注册的工具: " + name);
         }
-        return doExecute(entry, arguments);
+        if (authorize) {
+            // 发现等价检查 + 执行检查：发现阶段被拒的工具不能经 scoped 直接入口绕过
+            checkScopedPolicy(context, ToolAuthorizationRequest.forDiscovery(name, null, context));
+            checkScopedPolicy(context, ToolAuthorizationRequest.forExecution(
+                    name, null, null, null, arguments, context));
+        }
+        return doExecute(entry, arguments, context);
     }
 
-    private String doExecute(ToolEntry entry, String arguments) {
+    private static void checkScopedPolicy(AgentRunContext context, ToolAuthorizationRequest request) {
+        ToolAuthorizationDecision decision;
+        try {
+            decision = context.policy().check(request);
+        } catch (Exception e) {
+            // 私有异常原因一律不透传
+            throw ToolAuthorizationException.denied(ToolAuthorizationException.CODE_AUTH_ERROR);
+        }
+        if (decision == null || !decision.allowed()) {
+            throw ToolAuthorizationException.denied(ToolAuthorizationException.CODE_DENIED);
+        }
+    }
+
+    private String doExecute(ToolEntry entry, String arguments, AgentRunContext context) {
         Map<String, Object> parsedArgs = parseArguments(arguments);
 
         if (entry.handler != null) {
-            return entry.handler.execute(new ToolArgs(parsedArgs));
+            return entry.handler.execute(new ToolArgs(parsedArgs, context));
         }
 
         Parameter[] params = entry.method.getParameters();
@@ -267,6 +325,13 @@ public class ToolRegistry {
 
         for (int i = 0; i < params.length; i++) {
             ToolParam tp = params[i].getAnnotation(ToolParam.class);
+            if (params[i].getType() == AgentRunContext.class) {
+                if (context == null) {
+                    throw new IllegalArgumentException("@ToolDef 的 AgentRunContext 参数仅支持 scoped 执行入口: " + entry.name);
+                }
+                callArgs[i] = context;
+                continue;
+            }
             String paramName = tp != null ? tp.name() : params[i].getName();
             Object value = parsedArgs.get(paramName);
             callArgs[i] = convertType(value, params[i].getType());
@@ -476,6 +541,7 @@ public class ToolRegistry {
         private com.non.chain.agent.ContextSelector contextSelector;
         private com.non.chain.memory.ChatMemoryStore chatMemoryStore;
         private com.non.chain.skill.SkillRegistry skillRegistry;
+        private com.non.chain.agent.ToolAuthorizationPolicy authorizationPolicy;
         private final List<com.non.chain.agent.BeforeToolCall> beforeInterceptors = new ArrayList<>();
         private final List<com.non.chain.agent.AfterToolCall> afterInterceptors = new ArrayList<>();
 
@@ -532,6 +598,12 @@ public class ToolRegistry {
             return this;
         }
 
+        /** 子代理附加授权策略：与父策略按 AND 合成，只能缩权不能提权。 */
+        public SubAgentRegistration authorizationPolicy(com.non.chain.agent.ToolAuthorizationPolicy policy) {
+            this.authorizationPolicy = policy;
+            return this;
+        }
+
         public SubAgentRegistration addBeforeToolCall(com.non.chain.agent.BeforeToolCall interceptor) {
             if (interceptor != null) {
                 this.beforeInterceptors.add(interceptor);
@@ -564,7 +636,7 @@ public class ToolRegistry {
             SubAgentDefinition def = new SubAgentDefinition(
                     name, description, systemPrompt, toolRegistry, llmOverride, maxIterations,
                     contextSelector, beforeInterceptors, afterInterceptors, chatMemoryStore,
-                    skillRegistry);
+                    skillRegistry, authorizationPolicy);
             registry.subAgents.put(name, def);
             return registry;
         }

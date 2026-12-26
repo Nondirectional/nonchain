@@ -1,5 +1,7 @@
 package com.non.chain.tool;
 
+import com.non.chain.agent.AgentRunContext;
+
 import java.util.Map;
 
 /**
@@ -8,9 +10,20 @@ import java.util.Map;
 public class ToolArgs {
 
     private final Map<String, Object> data;
+    private final AgentRunContext runContext;
 
     ToolArgs(Map<String, Object> data) {
+        this(data, null);
+    }
+
+    ToolArgs(Map<String, Object> data, AgentRunContext runContext) {
         this.data = data;
+        this.runContext = runContext;
+    }
+
+    /** 宿主显式传入的运行上下文；legacy 入口为 null。 */
+    public AgentRunContext runContext() {
+        return runContext;
     }
 
     public String getString(String name) {

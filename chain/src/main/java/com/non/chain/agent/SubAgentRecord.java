@@ -36,6 +36,8 @@ public final class SubAgentRecord {
     private volatile boolean resultConsumed;     // 是否已被 join/get_subagent_result 消费
     private final BlockingQueue<String> pendingSteers = new LinkedBlockingQueue<>();  // D6
     private volatile Agent childAgent;           // D6 steer 桥接:运行中的子代理实例
+    private volatile String delegationToolName;  // 原委派暴露工具名（scoped 授权复查用，可空）
+    private volatile String delegationArguments; // spawnScoped 实际接受的原始不可变 JSON（仅内部授权复查，可空；不对外暴露）
 
     /** 向后兼容构造：未关联父 tool-call。 */
     public SubAgentRecord(String name, String task, CompletableFuture<SubAgentResult> future) {
@@ -104,6 +106,44 @@ public final class SubAgentRecord {
     /** 设置运行中的子代理实例(steer 桥接用) */
     public void childAgent(Agent child) {
         this.childAgent = child;
+    }
+
+    String delegationToolName() {
+        return delegationToolName;
+    }
+
+    void delegationToolName(String delegationToolName) {
+        this.delegationToolName = delegationToolName;
+    }
+
+    /** 仅包内授权复查使用；不得透传到公共 API、toString、事件/Trace/日志或模型输出。 */
+    String delegationArguments() {
+        return delegationArguments;
+    }
+
+    void delegationArguments(String delegationArguments) {
+        this.delegationArguments = delegationArguments;
+    }
+
+    /** scoped 拒绝终态：先写终态与固定文本，再完成 future（onTaskDone 后调用 completeDenied）。 */
+    void prepareDenied(String fixedDenialText) {
+        this.status = SubAgentStatus.FAILED;
+        this.result = fixedDenialText;
+        this.completedAt = Instant.now();
+    }
+
+    void completeDenied(String fixedDenialText) {
+        this.future.complete(new SubAgentResult(fixedDenialText, SubAgentStatus.FAILED));
+    }
+
+    /** 超时/关闭时未启动或已取消：写固定安全终态并取消 future，不伪称 Started/Completed。 */
+    void cancelBeforeStart() {
+        if (this.status == SubAgentStatus.RUNNING) {
+            this.status = SubAgentStatus.FAILED;
+            this.result = "后台任务已取消";
+            this.completedAt = Instant.now();
+        }
+        this.future.cancel(true);
     }
 
     /** 标记完成(正常/grace 收尾/硬中断),填充结果 */

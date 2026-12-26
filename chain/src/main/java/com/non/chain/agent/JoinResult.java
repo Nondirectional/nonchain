@@ -16,10 +16,23 @@ public final class JoinResult {
 
     private final List<SubAgentRecord> records;
     private final boolean awaitTimeout;   // awaitAll 超时标志(仅 Complete 前等待场景)
+    private final java.util.Map<String, String> textOverrides; // scoped 拒绝脱敏文本（null 表示原样）
 
     public JoinResult(List<SubAgentRecord> records, boolean awaitTimeout) {
+        this(records, awaitTimeout, null);
+    }
+
+    private JoinResult(List<SubAgentRecord> records, boolean awaitTimeout,
+                       java.util.Map<String, String> textOverrides) {
         this.records = records == null ? new ArrayList<>() : new ArrayList<>(records);
         this.awaitTimeout = awaitTimeout;
+        this.textOverrides = textOverrides;
+    }
+
+    /** scoped 隐式投递使用：被拒记录以固定安全说明替代原结果。 */
+    static JoinResult ofFiltered(List<SubAgentRecord> records, java.util.Map<String, String> textOverrides,
+                                 boolean awaitTimeout) {
+        return new JoinResult(records, awaitTimeout, textOverrides);
     }
 
     /** 空结果(无已完成未消费的后台子代理) */
@@ -66,9 +79,17 @@ public final class JoinResult {
             }
             sb.append("[子代理 \"").append(r.name()).append("\" ")
                     .append(statusLabel(r)).append("]\n")
-                    .append(r.result() != null ? r.result() : "(无输出)");
+                    .append(textFor(r));
         }
         return Message.user(sb.toString());
+    }
+
+    private String textFor(SubAgentRecord r) {
+        String override = textOverrides != null ? textOverrides.get(r.id()) : null;
+        if (override != null) {
+            return override;
+        }
+        return r.result() != null ? r.result() : "(无输出)";
     }
 
     private String statusLabel(SubAgentRecord r) {
