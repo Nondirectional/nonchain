@@ -281,3 +281,19 @@
 - 记录　步骤保存结构化工具动作，未发现的工具只返回固定拒绝码。生产注册与授权留在 P3。模型调用次数配额独立于 P4-05 Token 窗口预算。
 - 记录　派发 worker=0，独立 reviewer=4，分别约 113、106、138、116 秒。
 - 待办　P2-03 通过 RunHandle 支持运行进度、等待、状态、转向与取消。
+
+
+## Session 15: P2-03 通过 RunHandle 控制单次运行
+<!-- nonllis:session 15 -->
+
+- **Date**: 2026-12-26 · **Task**: 12-26-p2-03-run-handle · **Branch**: `main`
+- 摘要　增加 Java 21 虚拟线程启动和 RunHandle，支持查询、补发、订阅、等待、转向与协作式取消，勾选 P2-03。
+- 提交　`48647a454a9d45f43a44c493b3469c1f33274320` feat(agent): 支持运行进度订阅、等待、取消和转向，完成 P2-03
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 142 项通过，JDK 11/17/21 隔离根 mvn -o clean verify 分别 628、628、770 项通过，均零跳过。
+- 验证　mvn -o -pl chain -Dtest='Agent*Test,Graph*Test,State*Test' test 116 项通过。RunHandleTest 10 轮、RunHandleTest/RunTerminationTest/RunIsolationTest 联合 8 轮通过。
+- 验证　六种 GuardProbe 反例零发送，LoopStress 和 AsyncStress 各 1200 次运行、2000 次模型请求通过，javac --release 21 -Xlint:all -Werror、jdeps、三段 README 示例、迁移清单、文档与 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p2_03_final（终审），/root/p2_03_recheck、/root/p2_03_review): 独立只读终审通过。核对 19 份文件、句柄生命周期、订阅补发、终态交付、控制竞态、并发隔离和构建记录，均验收通过。
+- 记录　自主复现并修复宿主信号读到一半取消未及时生效、模型异常覆盖取消的问题。首审发现订阅者断言错误会阻断健康订阅，逐回调隔离后复验通过。复审建议的外部取消后仍可转向问题也已复现并修复。补规范后全量复验并终审通过。
+- 记录　单次运行独立持有控制状态，保留同步入口并复用同一循环。清单第 112 行已用两个顶层运行验证，父子运行待 P5 复核。
+- 记录　派发 worker=0，独立 reviewer=3，分别约 132、145、125 秒。
+- 待办　P2-04 分开正文、进度和 Trace，默认只允许元数据并验证私密边界。
