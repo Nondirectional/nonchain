@@ -1,9 +1,9 @@
 {
   "name": "12-26-p3-02-tool-authorization",
   "title": "P3-02 宿主资源与每轮工具授权",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-12-26",
-  "completed_at": null,
+  "completed_at": "2026-12-26",
   "branch": "main",
   "parent": null,
   "notes": "",
