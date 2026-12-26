@@ -91,10 +91,14 @@ final class RunControl {
         return cancelled;
     }
 
-    RunResult complete(RunResult result) {
+    RunResult complete(RunResult result, Runnable releaseSlot) {
         finishing = result;
         status = result.status();
         try {
+            // Publish the status before another run can be admitted, then allow a terminal listener to submit.
+            if (releaseSlot != null) {
+                releaseSlot.run();
+            }
             events.publish(new RunEvent.Terminal(id, result.status(), result.steps().size()));
         } finally {
             runner = null;

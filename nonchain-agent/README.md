@@ -51,7 +51,7 @@ model.assertExhausted();
 
 ## 启动、观察与控制
 
-`start` 在 Java 21 虚拟线程上运行，先绑定进度监听器，再启动模型循环。下面的方法体与前两例独立运行，模型只返回一次。
+`start` 默认在 Java 21 虚拟线程上运行，先绑定进度监听器，再启动模型循环。下面的方法体与前两例独立运行，模型只返回一次。
 
 ```java
 var model = ScriptedChatModel.of(ModelResponse.text("已安排"));
@@ -115,6 +115,32 @@ model.assertExhausted();
 例如，只记录已去除敏感内容的回答时，策略可对 `TracePolicy.Field.ANSWER` 返回业务脱敏结果，对其他字段返回 `null`。录制策略按原始消息角色区分指令和用户输入。适配器合并角色或添加内容后，只使用实际消息条数做统计。工具参数和结果只有成功动作才可能交给策略，后续请求不会把工具结果重新当作用户文本交付。
 
 模型的思考字段、图片字节、原始异常和界面通知始终不进入 Trace。层级和隐私边界见[追踪测试](src/test/java/io/github/nondirectional/nonchain/agent/RunTraceTest.java)和[隐私测试](src/test/java/io/github/nondirectional/nonchain/agent/RunPrivacyTest.java)。
+
+## 关闭运行时与复用资源
+
+`run` 在调用线程上执行。`start` 默认每次创建一个虚拟线程，结束后线程退出。`maxConcurrentAsyncRuns` 默认是 128，限制单个运行时中执行和排队的异步任务总数。达到上限时，`start` 立即抛出 `RejectedExecutionException`，不调用模型、不发送进度。同步调用的并发量由宿主控制。
+
+应用可以把执行器借给运行时。下面的代码用同一线程池先后运行两个任务，并在关闭运行时后继续向线程池提交工作。示例方法声明 `throws Exception`，以便等待线程池返回结果。
+
+```java
+var model = ScriptedChatModel.of(ModelResponse.text("第一项"), ModelResponse.text("已完成"));
+var assistant = AgentSpec.builder().name("travel").model(model).build();
+var requests = RunRequest.builder().identity(new RunIdentity("demo", "alice")).sessionId("trip");
+try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+    RunResult last;
+    try (var runtime = AgentRuntime.builder().executor(pool).maxConcurrentAsyncRuns(2).build()) {
+        runtime.start(assistant, requests.input("安排行程").build(), ignored -> {}).await();
+        last = runtime.start(assistant, requests.input("确认行程").build(), ignored -> {}).await();
+    }
+    int calls = pool.submit(model::callCount).get();
+    System.out.println(last.output() + " " + calls);
+}
+model.assertExhausted();
+```
+
+此例输出 `已完成 2`。`AgentRuntime.close()` 可以重复调用。关闭后新调用会抛出 `IllegalStateException`，已获准的运行继续执行。关闭操作不等待，也不打断线程。宿主应先停止接收请求，关闭运行时，等正在进行的 `start` 返回并收齐句柄，再等待所有同步调用和句柄结束，最后释放自己拥有的模型、客户端、执行器和存储。借入 SDK 客户端时同样由宿主负责关闭，见[适配器说明](../providers/nonchain-openai/README.md)。
+
+借入的执行器必须让每个已接收的任务执行一次，或在提交时明确抛出拒绝异常。静默丢弃任务、强制清空队列可能使句柄一直等待。取消已排队的运行后，任务在获得执行机会时返回 `CANCELLED`，不会调用模型。运行在终态通知前归还名额。使用有限大小的线程池时，请避免在工作线程内等待排在同一线程池队列中的任务。详见[资源所有权测试](src/test/java/io/github/nondirectional/nonchain/agent/ResourceOwnershipTest.java)。
 
 ## 运行时的边界
 

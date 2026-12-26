@@ -17,13 +17,14 @@ final class Run {
     final RunState state;
     final RunRecorder recorder;
     final CancellationToken cancellation;
+    private final Runnable releaseSlot;
     private final AtomicReference<RuntimeException> signalFailure = new AtomicReference<>();
 
     Run(AgentSpec spec, RunRequest request, Session session) {
-        this(spec, request, session, false, Telemetry.off());
+        this(spec, request, session, Telemetry.off(), null);
     }
 
-    Run(AgentSpec spec, RunRequest request, Session session, boolean controlled, Telemetry telemetry) {
+    Run(AgentSpec spec, RunRequest request, Session session, Telemetry telemetry, Runnable releaseSlot) {
         if (!SessionKey.of(spec, request).equals(session.key())) {
             throw new IllegalArgumentException("Session does not belong to this request");
         }
@@ -32,7 +33,8 @@ final class Run {
         this.session = session;
         state = new RunState(spec, request, session);
         recorder = new RunRecorder(id, session.key(), telemetry, request.allowContentRecording());
-        cancellation = controlled ? control.combine(request.cancellation()) : request.cancellation();
+        this.releaseSlot = releaseSlot;
+        cancellation = releaseSlot == null ? request.cancellation() : control.combine(request.cancellation());
         control.events.subscribe(request.events());
     }
 
@@ -69,7 +71,7 @@ final class Run {
             result = state.finish(id, RunStatus.CANCELLED);
         }
         recorder.finish(result);
-        return control.complete(result);
+        return control.complete(result, releaseSlot);
     }
 
     /** Never leave awaiters stranded if an asynchronous worker exits outside normal exception handling. */

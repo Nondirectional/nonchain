@@ -58,7 +58,7 @@ class RunHandleTest {
                 fromCallback.set(handle.await());
             }
         });
-        control.complete(result);
+        control.complete(result, null);
         var replay = new ArrayList<RunEvent>();
         handle.subscribe(replay::add);
         assertEquals(List.of(start), early);

@@ -34,7 +34,7 @@ final class TraceFixture {
 
     static Run run(ChatModel model, RunRequest request, Telemetry telemetry) {
         var spec = spec(model);
-        return new Run(spec, request, Session.empty(SessionKey.of(spec, request)), false, telemetry);
+        return new Run(spec, request, Session.empty(SessionKey.of(spec, request)), telemetry, null);
     }
 
     static RunResult execute(Run run, ToolDispatcher dispatcher) {

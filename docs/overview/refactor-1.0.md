@@ -26,7 +26,7 @@
 - [x] **P2-02** 统一同步和流式执行循环，验证正常完成、超出步数、预算耗尽、取消和失败都有唯一终态。 [终态与部分输出测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/RunTerminationTest.java)
 - [x] **P2-03** 实现 RunHandle 的订阅、等待、查询、取消和转向，验证首个事件不丢失，取消后不启动新步骤。 [运行句柄与转向测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/RunHandleTest.java)
 - [x] **P2-04** 分离正文输出、运行事件和 Trace，验证关闭录制仍有运行 ID，开关录制不改变结果和用量。 [运行事件与 Trace 权限](../../nonchain-agent/README.md#观察进度与记录-trace)
-- [ ] **P2-05** 明确线程池和客户端的所有权，验证单次运行结束后，宿主传入的资源仍能复用。
+- [x] **P2-05** 明确线程池和客户端的所有权，验证单次运行结束后，宿主传入的资源仍能复用。 [资源所有权与复用测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ResourceOwnershipTest.java)
 
 ### P3 · 工具、授权与 Skill
 
