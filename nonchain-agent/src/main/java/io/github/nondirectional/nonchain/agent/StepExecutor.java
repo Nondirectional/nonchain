@@ -20,7 +20,7 @@ final class StepExecutor {
     Step execute(Run run) {
         var snapshot = tools.discover(run);
         var request = ModelRequest.builder().messages(run.state.messages()).tools(snapshot.schemas())
-                .privateContext(run.request.privateContext()).cancellation(run.request.cancellation()).build();
+                .privateContext(run.request.privateContext()).cancellation(run.cancellation).build();
         var model = run.spec.model();
         boolean streaming = run.request.streaming();
         var prepared = prepare(model, run.state, request, streaming);

@@ -38,6 +38,12 @@ final class RunState {
         return List.copyOf(messages);
     }
 
+    void addSteering(List<String> steering) {
+        for (var message : steering) {
+            messages.add(Message.user(message));
+        }
+    }
+
     void wrapUp() {
         messages.add(Message.user("已达轮数上限，请立即收尾输出最终结果。"));
     }

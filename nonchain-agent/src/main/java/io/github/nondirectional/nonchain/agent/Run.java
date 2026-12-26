@@ -1,18 +1,24 @@
 package io.github.nondirectional.nonchain.agent;
 
+import io.github.nondirectional.nonchain.core.CancellationToken;
 import io.github.nondirectional.nonchain.core.RunId;
 import io.github.nondirectional.nonchain.model.ModelDelta;
 
 /** Execution-local scope. Never installed in a thread local or retained by a shared definition. */
 final class Run {
-    final RunId id = RunId.create();
+    final RunControl control = new RunControl();
+    final RunId id = control.id;
     final AgentSpec spec;
     final RunRequest request;
     final Session session;
     final RunState state;
-    private boolean started;
+    final CancellationToken cancellation;
 
     Run(AgentSpec spec, RunRequest request, Session session) {
+        this(spec, request, session, false);
+    }
+
+    Run(AgentSpec spec, RunRequest request, Session session, boolean controlled) {
         if (!SessionKey.of(spec, request).equals(session.key())) {
             throw new IllegalArgumentException("Session does not belong to this request");
         }
@@ -20,33 +26,34 @@ final class Run {
         this.request = request;
         this.session = session;
         state = new RunState(spec, request, session);
-    }
-
-    synchronized void begin() {
-        if (started) {
-            throw new IllegalStateException("Run already started");
-        }
-        started = true;
+        cancellation = controlled ? control.combine(request.cancellation()) : request.cancellation();
+        control.events.subscribe(request.events());
     }
 
     void emit(RunEvent event) {
-        try {
-            request.events().accept(event);
-        } catch (RuntimeException ignored) {
-            // A progress listener cannot change this run's outcome.
+        control.events.publish(event);
+    }
+
+    RunResult finish(RunResult result) {
+        if (control.closeControls()) {
+            result = state.finish(id, RunStatus.CANCELLED);
+        }
+        return control.complete(result);
+    }
+
+    /** Never leave awaiters stranded if an asynchronous worker exits outside normal exception handling. */
+    void onWorkerFailure() {
+        if (!control.status().terminal()) {
+            finish(state.fail(id, RunFailure.WORKER_ERROR));
         }
     }
 
     void delta(ModelDelta delta) {
-        request.cancellation().throwIfCancelled();
+        cancellation.throwIfCancelled();
         if (delta instanceof ModelDelta.Text text) {
             state.appendText(text.value());
-            try {
-                request.text().accept(text.value());
-            } catch (RuntimeException ignored) {
-                // Delivery is best effort. The returned model response remains authoritative.
-            }
-            request.cancellation().throwIfCancelled();
+            Observers.deliver(() -> request.text().accept(text.value()));
+            cancellation.throwIfCancelled();
         }
     }
 }

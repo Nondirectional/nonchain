@@ -36,7 +36,7 @@ interface ToolDispatcher {
 
         private ToolResult invoke(Run run, ToolCall call) {
             try {
-                run.request.cancellation().throwIfCancelled();
+                run.cancellation.throwIfCancelled();
                 if (schemas.stream().noneMatch(schema -> schema.name().equals(call.name()))) {
                     return UNAVAILABLE;
                 }

@@ -45,9 +45,38 @@ System.out.println(text + " " + result.status());
 model.assertExhausted();
 ```
 
-此例输出 `出发 COMPLETED`。事件依次为运行开始、步骤开始、步骤完成和唯一终态，均使用 `result.runId()`。两个回调在执行线程上按顺序交付，宜尽快返回。监听器抛出的 `RuntimeException` 不改变结果，也不会触发重试。
+此例输出 `出发 COMPLETED`。事件依次为运行开始、步骤开始、步骤完成和唯一终态，均使用 `result.runId()`。两个回调在执行线程上按顺序交付，宜尽快返回。正文、进度和诊断监听器抛出的非致命异常或断言错误不会改变结果、触发重试或阻断其他订阅。JVM 资源故障和线程强制终止不在此保证内。
 
 正文通道会收到各轮的文本增量，排除思考内容、工具参数和结束标记。以最终模型响应确定每一步的结果。成功时 `output()` 为最终答案。中断时可读取当轮已收到的正文，若没有则保留最近一轮可用内容。一次调用只发送了部分正文时，不会增加已完成步骤。
+
+## 启动、观察与控制
+
+`start` 在 Java 21 虚拟线程上运行，先绑定进度监听器，再启动模型循环。下面的方法体与前两例独立运行，模型只返回一次。
+
+```java
+var model = ScriptedChatModel.of(ModelResponse.text("已安排"));
+var assistant = AgentSpec.builder().name("travel").model(model).build();
+var request = RunRequest.builder().identity(new RunIdentity("demo", "alice"))
+        .sessionId("trip").input("安排明天的行程").build();
+var runtime = AgentRuntime.builder().build();
+var events = new java.util.ArrayList<RunEvent>();
+RunHandle handle = runtime.start(assistant, request, events::add);
+RunResult result = handle.await();
+var replay = new java.util.ArrayList<RunEvent>();
+var subscription = handle.subscribe(replay::add);
+subscription.close();
+System.out.println(result.output() + " " + handle.status());
+model.assertExhausted();
+```
+
+输出为 `已安排 COMPLETED`。即使运行很快结束，`events` 和 `replay` 也都从 `Started` 开始，以同一个 `Terminal` 结束。每个句柄仅控制一个运行，宿主应当限制谁能获得它。
+
+- `runId()` 和 `status()` 可随时读取。多个调用方可以等待同一个结果。普通回调在运行线程上调用 `await()` 会遇到自等待，框架在终态前抛出 `IllegalStateException`。终态回调可以直接读取结果。
+- `subscribe(listener)` 按发布顺序补发从启动至今的进度，然后继续接收新事件。补发可在订阅线程上执行，期间发生的新事件会依次跟进。每个订阅的回调串行执行，`close()` 会停止后续交付，已开始的回调可以结束。多个订阅共用可变数据时由宿主同步访问。
+- `steer("改为下午出发")` 返回 `true` 表示已接收。运行会将消息作为用户输入，按先后顺序放在完整工具结果组之后。模型已在回答时，新增内容会触发下一轮。取消、调用配额、步数上限和失败仍能阻止该轮发送。
+- `cancel()` 首次受理时返回 `true`。它和请求上的外部取消信号都能阻止启动下一步。正在执行的调用需要主动检查信号，忽略信号的宿主代码可能让 `await()` 继续等待。取消已受理或运行已进入结束阶段时，取消和转向都返回 `false`。
+
+更多边界见[句柄与竞态测试](src/test/java/io/github/nondirectional/nonchain/agent/RunHandleTest.java)。
 
 ## 运行时的边界
 

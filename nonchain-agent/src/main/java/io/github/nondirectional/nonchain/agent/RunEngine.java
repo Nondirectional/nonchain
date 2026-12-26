@@ -20,7 +20,7 @@ final class RunEngine {
     }
 
     RunResult execute(Run run) {
-        run.begin();
+        run.control.begin();
         run.emit(new RunEvent.Started(run.id));
         RunResult result;
         try {
@@ -28,16 +28,19 @@ final class RunEngine {
         } catch (CancellationException cancelled) {
             result = run.state.finish(run.id, RunStatus.CANCELLED);
         } catch (RuntimeException failure) {
-            diagnose(run, failure);
-            result = run.state.fail(run.id, RunFailure.MODEL_ERROR);
+            if (cancelledDuringFailure(run)) {
+                result = run.state.finish(run.id, RunStatus.CANCELLED);
+            } else {
+                diagnose(run, failure);
+                result = run.state.fail(run.id, RunFailure.MODEL_ERROR);
+            }
         }
-        run.emit(new RunEvent.Terminal(run.id, result.status(), result.steps().size()));
-        return result;
+        return run.finish(result);
     }
 
     private RunResult advance(Run run) {
         var state = run.state;
-        var cancellation = run.request.cancellation();
+        var cancellation = run.cancellation;
         cancellation.throwIfCancelled();
         // Retain the published window even when the first step cannot be prepared.
         // StepExecutor reads fresh limits for dispatch. This observation never authorizes a call.
@@ -57,6 +60,7 @@ final class RunEngine {
             if (completed >= run.request.modelCallBudget()) {
                 return state.finish(run.id, RunStatus.BUDGET_EXCEEDED);
             }
+            state.addSteering(run.control.beginStep());
             if (completed == run.spec.maxSteps()) {
                 state.wrapUp();
             }
@@ -65,14 +69,25 @@ final class RunEngine {
             var step = executor.execute(run);
             state.record(step);
             var reason = step.response().stopReason();
-            run.emit(new RunEvent.StepFinished(run.id, step.number(), reason));
-            cancellation.throwIfCancelled();
-            if (step.toolResults().stream().anyMatch(action -> action.result() instanceof ToolResult.Cancelled)) {
+            boolean stopped;
+            try {
+                stopped = step.toolResults().stream().anyMatch(action -> action.result() instanceof ToolResult.Cancelled)
+                        || cancellation.isCancelled();
+                if (stopped) {
+                    run.control.cancel();
+                }
+            } finally {
+                run.emit(new RunEvent.StepFinished(run.id, step.number(), reason));
+            }
+            if (stopped) {
                 return state.finish(run.id, RunStatus.CANCELLED);
             }
+            cancellation.throwIfCancelled();
             switch (reason) {
                 case STOP -> {
-                    return state.finish(run.id, RunStatus.COMPLETED);
+                    if (run.control.acceptAnswer()) {
+                        return state.finish(run.id, RunStatus.COMPLETED);
+                    }
                 }
                 case TOOL_CALLS -> { /* next step sees the complete call/result group */ }
                 case LENGTH, CONTENT_FILTER, OTHER -> {
@@ -82,13 +97,18 @@ final class RunEngine {
         }
     }
 
+    private static boolean cancelledDuringFailure(Run run) {
+        try {
+            return run.cancellation.isCancelled();
+        } catch (RuntimeException unavailable) {
+            // The original failure can itself come from the host's token.
+            return false;
+        }
+    }
+
     private void diagnose(Run run, RuntimeException failure) {
         if (!run.request.privateContext()) {
-            try {
-                diagnostics.accept(run.id, failure);
-            } catch (RuntimeException ignored) {
-                // A diagnostic sink cannot mask the original outcome or prevent termination.
-            }
+            Observers.deliver(() -> diagnostics.accept(run.id, failure));
         }
     }
 }

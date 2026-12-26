@@ -24,7 +24,7 @@
 
 - [x] **P2-01** 按[执行模型](#agent-执行模型)拆分 AgentSpec、AgentRuntime、Session、Run 和 Step，用同一份定义并发运行两个互不影响的请求。 [单次运行与并发隔离](../../nonchain-agent/README.md)
 - [x] **P2-02** 统一同步和流式执行循环，验证正常完成、超出步数、预算耗尽、取消和失败都有唯一终态。 [终态与部分输出测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/RunTerminationTest.java)
-- [ ] **P2-03** 实现 RunHandle 的订阅、等待、查询、取消和转向，验证首个事件不丢失，取消后不启动新步骤。
+- [x] **P2-03** 实现 RunHandle 的订阅、等待、查询、取消和转向，验证首个事件不丢失，取消后不启动新步骤。 [运行句柄与转向测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/RunHandleTest.java)
 - [ ] **P2-04** 分离正文输出、运行事件和 Trace，验证关闭录制仍有运行 ID，开关录制不改变结果和用量。
 - [ ] **P2-05** 明确线程池和客户端的所有权，验证单次运行结束后，宿主传入的资源仍能复用。
 
