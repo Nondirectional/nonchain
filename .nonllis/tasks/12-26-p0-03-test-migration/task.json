@@ -1,0 +1,12 @@
+{
+  "name": "12-26-p0-03-test-migration",
+  "title": "P0-03 分类现有测试并指定 Nonchain 1.0 回归测试位置",
+  "status": "in_progress",
+  "created_at": "2026-12-26",
+  "completed_at": null,
+  "branch": "main",
+  "parent": null,
+  "notes": "",
+  "tier": "large",
+  "tier_base": "large"
+}
