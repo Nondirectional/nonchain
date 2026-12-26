@@ -250,3 +250,18 @@
 - 记录　首轮查出 GenericArrayType 组合缺口，回环以外的 MatrixProbe 重现后修复，并扩展到多层泛型与数组，复测及独立复审通过。规范更新后再次全量验证与终审。
 - 记录　派发 worker=0，独立 reviewer=3，分别约 89、82 和 99 秒。
 - 待办　P2-01 拆分共享 Agent 定义、运行时、会话、运行和步骤，验证并发隔离。
+
+
+## Session 13: P2-01 拆分共享定义与单次运行
+<!-- nonllis:session 13 -->
+
+- **Date**: 2026-12-26 · **Task**: 12-26-p2-01-agent-run-isolation · **Branch**: `main`
+- 摘要　建立可共享的 AgentSpec 与 AgentRuntime，运行 ID、身份、会话快照、单步结果按请求隔离，勾选 P2-01。
+- 提交　`dc4e64f501aaf39009f8b8591f35cc4a34ac49d2` feat(agent): 拆分共享定义与单次运行并完成 P2-01
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 102 项通过，JDK 11/17/21 隔离根 mvn -o clean verify 各 628、628、730 项通过，均零跳过。
+- 验证　mvn -o -pl chain -Dtest='Agent*Test,Graph*Test,State*Test' test 116 项通过，RunIsolationTest 隔离重跑 10 轮 30 项通过。
+- 验证　GuardProbe 六种反例全部零发送，javac --release 21 -Xlint:all -Werror、jdeps、独立 BOM 消费、示例编译执行、文档链接与 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p2_01_final（终审），/root/p2_01_boundaries、/root/p2_01_verify、/root/p2_01_recheck、/root/p2_01_review): 独立只读终审通过。核对 28 份文件、共享定义、单轮执行与会话归属、并发隔离、请求能力与隐私约束、规范和构建记录，均验收通过。
+- 记录　前三次独立评审指出自定义模型可以绕过准备逻辑、公开能力与规范化后的能力校验。逐次复现、修复并全量复验。对准备前后的请求分别校验模型配置和公开能力，锁定私密标记、取消信号与工具范围。复审通过后写入 1.0 规范，再次全量复验并终审。
+- 记录　派发 worker=0，独立 reviewer=5，分别约 108、104、75、101、125 秒。
+- 待办　P2-02 统一同步与流式循环，增加模型调用计数断言与唯一终态验证。
