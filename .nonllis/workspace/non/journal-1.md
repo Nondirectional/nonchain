@@ -115,3 +115,20 @@
 - 记录　归档预检识别根目录和 docs 跨层变更，任务由 trivial 升为 normal。采纳首轮评审建议，补充租户间复用相同标识时的记忆隔离，复验和全新独立复审均通过。
 - 记录　派发记录为 worker=0，独立只读 reviewer=2（首轮约 63 秒，复审约 57 秒）。
 - 待办　后续从 P0-01 开始，为十个目标场景整理最小依赖、调用方式和预期结果。
+
+
+## Session 5: P0-01 编写 Nonchain 1.0 十个目标场景的 Java API 示例
+<!-- nonllis:session 5 -->
+
+- **Date**: 2026-12-26 · **Task**: 12-26-p0-01-target-api-examples · **Branch**: `main`
+- 摘要　在 docs/examples/target-api-1.0.md 写出十个 Java 21 目标 API 场景，为路线图逐项链接到示例，并勾选 P0-01。
+- 提交　`f295c4cd88bc84b1f2009ae80d62cbc1f852f6d2` docs: 编写 Nonchain 1.0 十个目标场景的 Java API 示例并完成 P0-01
+- 验证　JDK 21 JavacTask.parse --release 21 解析 10 段示例通过。javac -proc:none --release 21 -Xlint:all,-serial -Werror 使用同一套临时类型声明检查 10 个片段全部通过。
+- 验证　Node marked GFM 和 Python MarkdownIt 渲染及本地链接检查通过。10 个场景、40 项说明、25 个链接、21 个锚点和 10 处场景跳转均已核对。与 d520864 逐行比对，41 项中仅 P0-01 勾选，其他 40 项原样保留。
+- 验证　基于 d520864 与两份最终文档的隔离副本执行 mvn -o -B -ntp clean verify，JDK 11.0.32.1、17.0.21.1、21.0.12.1 各 74 个测试套件、628 项测试全部通过，0 failures / 0 errors / 0 skipped。
+- 验证　git diff --cached --check 和 git diff --check d520864 HEAD 通过。按文件比对评审与工作提交的内容，五个文件全部一致。
+- 复核　independent review (acp_reviewer /root/p0_01_review): 独立只读评审通过。两份文档和三项任务记录均符合批准范围。十个示例的依赖、调用、隐私隔离、授权、预算、审批、工作流和检索来源与路线图一致。复核场景链接、进度、示例与临时签名编译材料、三个 JDK 的构建与测试报告，全部通过。
+- 记录　P0-01 记录面向应用开发者的候选签名和可观察行为。现有 Java 代码、依赖和执行规范保持原样。真实 1.0 依赖解析与运行验收留至 P7-01。
+- 记录　自检时补齐两位用户各自的新会话、工具步骤输出和预算停止分支，完成语法、类型、文档和三组构建验证。独立评审一次通过，无需评审后修复。
+- 记录　派发记录为 worker=0，独立只读 reviewer=1（约 96 秒）。
+- 待办　P0-02 对照十个示例确认模块边界，绘制无环依赖图，列明升级 Java 21 和删除旧 API 的影响。
