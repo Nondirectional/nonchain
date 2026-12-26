@@ -28,6 +28,50 @@ public sealed interface RunEvent {
         }
     }
 
+    record ModelStarted(RunId runId, int number) implements RunEvent {
+        public ModelStarted {
+            checkStep(runId, number);
+        }
+    }
+
+    record ModelFinished(RunId runId, int number, StopReason reason) implements RunEvent {
+        public ModelFinished {
+            checkStep(runId, number);
+            Objects.requireNonNull(reason, "reason");
+        }
+    }
+
+    record ModelFailed(RunId runId, int number, boolean cancelled) implements RunEvent {
+        public ModelFailed {
+            checkStep(runId, number);
+        }
+    }
+
+    /** Positions follow the model's original order, starting at one. No model-supplied identifiers. */
+    record ToolStarted(RunId runId, int number, int position) implements RunEvent {
+        public ToolStarted {
+            checkAction(runId, number, position);
+        }
+    }
+
+    enum ToolOutcome {
+        SUCCEEDED, DENIED, FAILED, CANCELLED
+    }
+
+    record ToolFinished(RunId runId, int number, int position, ToolOutcome outcome) implements RunEvent {
+        public ToolFinished {
+            checkAction(runId, number, position);
+            Objects.requireNonNull(outcome, "outcome");
+        }
+    }
+
+    private static void checkAction(RunId runId, int number, int position) {
+        checkStep(runId, number);
+        if (position < 1) {
+            throw new IllegalArgumentException("Tool positions start at one");
+        }
+    }
+
     record Terminal(RunId runId, RunStatus status, int completedSteps) implements RunEvent {
         public Terminal {
             Objects.requireNonNull(runId, "runId");

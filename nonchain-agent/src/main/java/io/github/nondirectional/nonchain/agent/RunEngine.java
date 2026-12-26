@@ -21,21 +21,26 @@ final class RunEngine {
 
     RunResult execute(Run run) {
         run.control.begin();
-        run.emit(new RunEvent.Started(run.id));
-        RunResult result;
-        try {
-            result = advance(run);
-        } catch (CancellationException cancelled) {
-            result = run.state.finish(run.id, RunStatus.CANCELLED);
-        } catch (RuntimeException failure) {
-            if (cancelledDuringFailure(run)) {
-                result = run.state.finish(run.id, RunStatus.CANCELLED);
-            } else {
-                diagnose(run, failure);
-                result = run.state.fail(run.id, RunFailure.MODEL_ERROR);
-            }
+        var scope = run.recorder.enter();
+        try (scope) {
+            run.emit(new RunEvent.Started(run.id));
+            run.request.deliverNotices(run.id);
+            return run.finish(outcome(run));
         }
-        return run.finish(result);
+    }
+
+    private RunResult outcome(Run run) {
+        try {
+            return advance(run);
+        } catch (CancellationException cancelled) {
+            return run.state.finish(run.id, RunStatus.CANCELLED);
+        } catch (RuntimeException failure) {
+            if (run.observeCancellation()) {
+                return run.state.finish(run.id, RunStatus.CANCELLED);
+            }
+            diagnose(run, failure);
+            return run.state.fail(run.id, RunFailure.MODEL_ERROR);
+        }
     }
 
     private RunResult advance(Run run) {
@@ -72,7 +77,7 @@ final class RunEngine {
             boolean stopped;
             try {
                 stopped = step.toolResults().stream().anyMatch(action -> action.result() instanceof ToolResult.Cancelled)
-                        || cancellation.isCancelled();
+                        || run.observeCancellation();
                 if (stopped) {
                     run.control.cancel();
                 }
@@ -81,6 +86,10 @@ final class RunEngine {
             }
             if (stopped) {
                 return state.finish(run.id, RunStatus.CANCELLED);
+            }
+            var failure = run.signalFailure();
+            if (failure != null) {
+                throw failure;
             }
             cancellation.throwIfCancelled();
             switch (reason) {
@@ -94,15 +103,6 @@ final class RunEngine {
                     return state.fail(run.id, RunFailure.INCOMPLETE_RESPONSE);
                 }
             }
-        }
-    }
-
-    private static boolean cancelledDuringFailure(Run run) {
-        try {
-            return run.cancellation.isCancelled();
-        } catch (RuntimeException unavailable) {
-            // The original failure can itself come from the host's token.
-            return false;
         }
     }
 

@@ -1,9 +1,12 @@
 package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.core.CancellationToken;
+import io.github.nondirectional.nonchain.core.RunId;
 import io.github.nondirectional.nonchain.model.Message;
 import io.github.nondirectional.nonchain.model.TextPart;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -16,6 +19,10 @@ public final class RunRequest {
     private final CancellationToken cancellation;
     private final int modelCallBudget;
     private final Consumer<String> text;
+    private final Consumer<String> thinking;
+    private final List<Notice> notices;
+    private final Consumer<RunNotice> noticeSink;
+    private final boolean allowContentRecording;
     private final Consumer<RunEvent> events;
 
     private RunRequest(Builder builder) {
@@ -33,6 +40,10 @@ public final class RunRequest {
             throw new IllegalArgumentException("Model call budget must be nonnegative");
         }
         text = builder.text;
+        thinking = builder.thinking;
+        notices = List.copyOf(builder.notices);
+        noticeSink = builder.noticeSink;
+        allowContentRecording = builder.allowContentRecording && !privateContext;
         events = builder.events;
     }
 
@@ -66,12 +77,31 @@ public final class RunRequest {
     }
 
     public boolean streaming() {
-        return text != null;
+        return text != null || thinking != null;
     }
 
     Consumer<String> text() {
         return text;
     }
+
+    /** Whether the host explicitly permits applying its redaction policy to this request. */
+    public boolean allowContentRecording() {
+        return allowContentRecording;
+    }
+
+    Consumer<String> thinking() {
+        return thinking;
+    }
+
+    void deliverNotices(RunId id) {
+        if (noticeSink != null) {
+            for (var notice : notices) {
+                Observers.deliver(() -> noticeSink.accept(new RunNotice(id, notice.kind, notice.text)));
+            }
+        }
+    }
+
+    private record Notice(String kind, String text) {}
 
     Consumer<RunEvent> events() {
         return events;
@@ -85,6 +115,10 @@ public final class RunRequest {
         private CancellationToken cancellation = CancellationToken.NONE;
         private int modelCallBudget = Integer.MAX_VALUE;
         private Consumer<String> text;
+        private Consumer<String> thinking;
+        private final List<Notice> notices = new ArrayList<>();
+        private Consumer<RunNotice> noticeSink;
+        private boolean allowContentRecording;
         private Consumer<RunEvent> events = ignored -> {};
 
         private Builder() {}
@@ -126,6 +160,29 @@ public final class RunRequest {
         /** Enable model streaming and deliver only text deltas to this trusted output sink. */
         public Builder onText(Consumer<String> listener) {
             text = Objects.requireNonNull(listener, "text listener");
+            return this;
+        }
+
+        /** Explicitly authorize a separate reasoning-delta consumer. Never routed to progress or tracing. */
+        public Builder onThinking(Consumer<String> listener) {
+            thinking = Objects.requireNonNull(listener, "thinking listener");
+            return this;
+        }
+
+        /** A UI-only message. It is dropped when no notice consumer has been authorized. */
+        public Builder notice(String kind, String value) {
+            notices.add(new Notice(kind, Objects.requireNonNull(value, "notice text")));
+            return this;
+        }
+
+        public Builder onNotice(Consumer<RunNotice> listener) {
+            noticeSink = Objects.requireNonNull(listener, "notice listener");
+            return this;
+        }
+
+        /** Also requires an explicit host recording policy. Private context always overrides this option. */
+        public Builder allowContentRecording(boolean value) {
+            allowContentRecording = value;
             return this;
         }
 

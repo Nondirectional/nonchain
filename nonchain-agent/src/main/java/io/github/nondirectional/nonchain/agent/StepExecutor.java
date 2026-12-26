@@ -5,9 +5,11 @@ import io.github.nondirectional.nonchain.model.Message;
 import io.github.nondirectional.nonchain.model.ModelCapabilities;
 import io.github.nondirectional.nonchain.model.ModelConfig;
 import io.github.nondirectional.nonchain.model.ModelRequest;
+import io.github.nondirectional.nonchain.model.ModelResponse;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 
 /** Builds a request from trusted instructions, the verified session and this user's message. */
 final class StepExecutor {
@@ -23,12 +25,32 @@ final class StepExecutor {
                 .privateContext(run.request.privateContext()).cancellation(run.cancellation).build();
         var model = run.spec.model();
         boolean streaming = run.request.streaming();
-        var prepared = prepare(model, run.state, request, streaming);
-        prepared.throwIfCancelled();
-        run.state.beginCall();
-        var response = streaming ? model.stream(prepared, run::delta) : model.generate(prepared);
-        var actions = snapshot.execute(run, response.toolCalls());
-        return new Step(run.state.completedSteps() + 1, response, actions);
+        int number = run.state.completedSteps() + 1;
+        ModelResponse response;
+        var span = run.recorder.model(number);
+        try (span) {
+            run.emit(new RunEvent.ModelStarted(run.id, number));
+            try {
+                var prepared = prepare(model, run.state, request, streaming);
+                prepared.throwIfCancelled();
+                run.state.beginCall();
+                response = Objects.requireNonNull(streaming ? model.stream(prepared, run::delta)
+                        : model.generate(prepared), "model response");
+                run.observeCancellation();
+                span.modelResponse(request, prepared.messages().size(), response, streaming);
+            } catch (RuntimeException | Error failure) {
+                boolean cancelled = failure instanceof CancellationException || run.observeCancellation();
+                if (cancelled) {
+                    run.control.cancel();
+                    span.cancelled();
+                }
+                run.emit(new RunEvent.ModelFailed(run.id, number, cancelled));
+                throw failure;
+            }
+        }
+        run.emit(new RunEvent.ModelFinished(run.id, number, response.stopReason()));
+        var actions = snapshot.execute(run, number, span.id, response.toolCalls());
+        return new Step(number, response, actions);
     }
 
     /** Both the initial request and the adapter's normalized input must fit the advertised capabilities. */

@@ -68,7 +68,10 @@ final class RunEvents {
                     callback = listener;
                     event = history.get(next++);
                 }
-                Observers.deliver(() -> callback.accept(event));
+                var hidden = TraceScope.hideForeign(event.runId());
+                try (hidden) {
+                    Observers.deliver(() -> callback.accept(event));
+                }
             }
         }
 

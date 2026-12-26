@@ -55,6 +55,7 @@ class RunLoopTest {
             assertEquals(List.of(new Step(1, reply, List.of())), result.steps());
             var id = result.runId();
             assertEquals(List.of(new RunEvent.Started(id), new RunEvent.StepStarted(id, 1),
+                    new RunEvent.ModelStarted(id, 1), new RunEvent.ModelFinished(id, 1, StopReason.STOP),
                     new RunEvent.StepFinished(id, 1, StopReason.STOP),
                     new RunEvent.Terminal(id, RunStatus.COMPLETED, 1)), events);
             assertEquals(List.of(Message.user("ask")), model.calls().getFirst().request().messages());

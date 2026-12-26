@@ -9,9 +9,11 @@ import java.util.function.Consumer;
 /** Application-scoped entry point. User-specific data belongs to a single run. */
 public final class AgentRuntime {
     private final RunEngine engine;
+    private final Telemetry telemetry;
 
     private AgentRuntime(Builder builder) {
         engine = new RunEngine(ToolDispatcher.NONE, builder.diagnostics);
+        telemetry = builder.telemetry;
     }
 
     public static Builder builder() {
@@ -36,16 +38,23 @@ public final class AgentRuntime {
         return handle;
     }
 
-    private static Run createRun(AgentSpec spec, RunRequest request, boolean controlled) {
+    private Run createRun(AgentSpec spec, RunRequest request, boolean controlled) {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(request, "request");
-        return new Run(spec, request, Session.empty(SessionKey.of(spec, request)), controlled);
+        return new Run(spec, request, Session.empty(SessionKey.of(spec, request)), controlled, telemetry);
     }
 
     public static final class Builder {
         private BiConsumer<RunId, RuntimeException> diagnostics = (id, failure) -> {};
 
+        private Telemetry telemetry = Telemetry.off();
+
         private Builder() {}
+
+        public Builder telemetry(Telemetry value) {
+            telemetry = Objects.requireNonNull(value, "telemetry");
+            return this;
+        }
 
         /** Trusted host diagnostics. Exceptions may contain sensitive data. Disabled on private runs. */
         public Builder diagnostics(BiConsumer<RunId, RuntimeException> listener) {

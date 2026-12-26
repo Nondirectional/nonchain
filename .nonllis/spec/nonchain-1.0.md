@@ -69,6 +69,16 @@ for (var entry : source.entrySet()) {
 
 取消与下一步的准入要互斥。读取宿主取消信号可能阻塞，在它返回后再次检查句柄取消。如果模型连接因取消中断，结束状态仍应是取消。如果宿主信号本身出错，也要完成等待。接受转向和决定正常结束也要互斥，避免刚接受的新消息在返回答案时丢失。用屏障控制步骤返回的时机，再同时请求转向或取消，按请求返回值核对后续发送次数和结果。
 
+## 事件、录制与取消
+
+可回放的进度只含运行 ID、序号和状态。正文、思考、界面通知各走专有接收者。默认遥测只保存元数据，正文录制同时要求宿主提供脱敏策略、请求明确允许且运行非私密。模型准备阶段可能把指令并入用户消息。按准备后的角色录制会把系统指令当成用户文本交给策略。脱敏必须按原始消息的角色进行，实际消息数按准备结果统计。用[隐私测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/RunPrivacyTest.java)验证只准录制用户输入时，合并角色后仍不保存指令，工具参数和结果只在动作成功时交给策略，思考内容始终排除。
+
+追踪作用域覆盖诊断、存储、终态交付。跨线程的工具准入和跨运行回放也可能触发宿主代码，读取取消信号或调用监听器前要隐藏其他运行的标识，退出时恢复原作用域。用[嵌套与回放测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/TraceScopesTest.java)和[跨线程测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolTraceTest.java)在已有外层运行时验证，单独检查空闲线程无法发现泄漏。
+
+模型和工具正常返回或抛出异常时，在调用录制策略与完成事件前先确定已观察到的取消。只在下一步检查会让回调复位信号后继续执行。已取消的运行不再接受转向。如果读取信号本身异常，禁止新的操作，保留已完成的响应、工具结果和用量，配齐同组调用 ID 并记录步骤后再报告运行失败。[事件测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/RunEventsTest.java)应覆盖只抛一次的信号异常，检查成功动作仍为成功，后续处理器零调用，整次运行只发布一个终态。
+
+持久化的 Trace 使用完整会话键和运行 ID 共同定位。JSON 编解码和不可变快照共用 `TraceValues` 的深度、字段名和字符串长度上限，避免写出无法读回的数据。脱敏失败或策略返回超长内容时丢弃整次运行已录制的正文，保留元数据。用[编解码测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/TraceCodecTest.java)覆盖边界值和超限值。
+
 ## 构建与消费验证
 
 ```sh

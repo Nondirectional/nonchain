@@ -43,6 +43,10 @@ final class RunControl {
         };
     }
 
+    boolean cancelled() {
+        return cancelled;
+    }
+
     synchronized boolean cancel() {
         if (closing || cancelled) {
             return false;

@@ -103,7 +103,7 @@ flowchart LR
 | `EmbeddingModel`、`OpenAICompatibleEmbeddingModel` | 向量模型协议归入 `model`，兼容端点的实现归入 `openai`。更换模型时核对向量维度和已有索引。 |
 | `Agent.run`、`runWithContext`、`AgentRunContext` | 共享 `AgentSpec` 和 `AgentRuntime`。每次用宿主验证的身份、资源、会话和输入构造 `RunRequest`，同步用 `run`，流式用 `start` 并在启动时传入监听器。 |
 | `Agent.steer`、`SkillRegistry`、`SubAgentDefinition` | 在 `AgentSpec` 声明 Skill 和委派目标。转向、取消和等待使用本次 `start` 返回的 `RunHandle`。子任务启动和结果交付前重新检查权限。 |
-| Agent 返回的 `ChatResult`、`AgentEvent.Complete`、`Message.note` | 以 `RunResult.status()` 区分完成、取消、失败、步数耗尽和预算耗尽。`WAITING_APPROVAL` 表示审批尚未完成。界面通知改走 `RunEvent`，仅在必需的会话写入完成后报告成功。 |
+| Agent 返回的 `ChatResult`、`AgentEvent.Complete`、`Message.note` | 以 `RunResult.status()` 区分完成、取消、失败、步数耗尽和预算耗尽。`WAITING_APPROVAL` 表示审批尚未完成。通过 `RunRequest.Builder.onNotice` 单独接收 `RunNotice`。`RunEvent` 仅提供可回放的进度与终态。仅在必需的会话写入完成后报告成功。 |
 | `Tool.toFunctionDefinition()`、`ToolRegistry.execute` 和字符串结果 | 迁移到框架 Schema、`Tool.define` 或注解绑定。自定义处理器接收宿主上下文，模型参数不包含身份。按 `ToolResult` 区分成功、拒绝、失败和取消，拒绝不重试。 |
 | `JtokkitTokenizer`、`TokenMeasure`、`TokenBudget` | 宿主选择估算器，使用 `jtokkit` 时显式引入该适配器。按 Token 切分文档时，由应用组合计量和切分。启用预算后，`agent` 每轮计算消息和工具 Schema 的开销并预留输出空间，窗口未知或估算失败时停止发送。 |
 | `ChatMemoryStore.getMessages/updateMessages`、`TraceStore` | 按租户、用户、Agent、会话确定归属。用 `SessionStore.load` 读取快照，向 `append` 传入预期版本和新增记录。发生冲突时只处理未提交的变更，避免重做工具操作。Trace 关联运行 ID，默认只记录元数据。 |

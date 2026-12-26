@@ -23,20 +23,49 @@ interface ToolDispatcher {
             Objects.requireNonNull(handler, "handler");
         }
 
-        List<ToolAction> execute(Run run, List<ToolCall> calls) {
+        List<ToolAction> execute(Run run, int step, long modelSpan, List<ToolCall> calls) {
             var actions = new ArrayList<ToolAction>(calls.size());
-            boolean cancelled = false;
             for (var call : calls) {
-                var result = cancelled ? new ToolResult.Cancelled() : invoke(run, call);
-                cancelled = result instanceof ToolResult.Cancelled;
-                actions.add(new ToolAction(call.id(), result));
+                actions.add(executeOne(run, step, modelSpan, actions.size() + 1, call));
             }
             return actions;
         }
 
+        ToolAction executeOne(Run run, int step, long modelSpan, int position, ToolCall call) {
+            run.observeCancellation();
+            if (run.signalFailure() != null) {
+                return new ToolAction(call.id(), new ToolResult.Failed());
+            }
+            var outcome = RunEvent.ToolOutcome.FAILED;
+            try (var span = run.recorder.tool(modelSpan, step, position)) {
+                run.emit(new RunEvent.ToolStarted(run.id, step, position));
+                var result = invoke(run, call);
+                if (result instanceof ToolResult.Cancelled) {
+                    run.control.cancel();
+                } else {
+                    run.observeCancellation();
+                }
+                span.toolResult(call, result);
+                outcome = switch (result) {
+                    case ToolResult.Success ignored -> RunEvent.ToolOutcome.SUCCEEDED;
+                    case ToolResult.Denied ignored -> RunEvent.ToolOutcome.DENIED;
+                    case ToolResult.Failed ignored -> RunEvent.ToolOutcome.FAILED;
+                    case ToolResult.Cancelled ignored -> RunEvent.ToolOutcome.CANCELLED;
+                };
+                return new ToolAction(call.id(), result);
+            } finally {
+                run.emit(new RunEvent.ToolFinished(run.id, step, position, outcome));
+            }
+        }
+
         private ToolResult invoke(Run run, ToolCall call) {
+            if (run.observeCancellation()) {
+                return new ToolResult.Cancelled();
+            }
+            if (run.signalFailure() != null) {
+                return new ToolResult.Failed();
+            }
             try {
-                run.cancellation.throwIfCancelled();
                 if (schemas.stream().noneMatch(schema -> schema.name().equals(call.name()))) {
                     return UNAVAILABLE;
                 }

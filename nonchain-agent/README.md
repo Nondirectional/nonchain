@@ -45,7 +45,7 @@ System.out.println(text + " " + result.status());
 model.assertExhausted();
 ```
 
-此例输出 `出发 COMPLETED`。事件依次为运行开始、步骤开始、步骤完成和唯一终态，均使用 `result.runId()`。两个回调在执行线程上按顺序交付，宜尽快返回。正文、进度和诊断监听器抛出的非致命异常或断言错误不会改变结果、触发重试或阻断其他订阅。JVM 资源故障和线程强制终止不在此保证内。
+此例输出 `出发 COMPLETED`。事件依次为运行开始、步骤开始、模型开始、模型完成、步骤完成和唯一终态，均使用 `result.runId()`。两个回调在执行线程上按顺序交付，宜尽快返回。正文、进度和诊断监听器抛出的非致命异常或断言错误不会改变结果、触发重试或阻断其他订阅。JVM 资源故障和线程强制终止不在此保证内。
 
 正文通道会收到各轮的文本增量，排除思考内容、工具参数和结束标记。以最终模型响应确定每一步的结果。成功时 `output()` 为最终答案。中断时可读取当轮已收到的正文，若没有则保留最近一轮可用内容。一次调用只发送了部分正文时，不会增加已完成步骤。
 
@@ -76,7 +76,45 @@ model.assertExhausted();
 - `steer("改为下午出发")` 返回 `true` 表示已接收。运行会将消息作为用户输入，按先后顺序放在完整工具结果组之后。模型已在回答时，新增内容会触发下一轮。取消、调用配额、步数上限和失败仍能阻止该轮发送。
 - `cancel()` 首次受理时返回 `true`。它和请求上的外部取消信号都能阻止启动下一步。正在执行的调用需要主动检查信号，忽略信号的宿主代码可能让 `await()` 继续等待。取消已受理或运行已进入结束阶段时，取消和转向都返回 `false`。
 
+模型或工具返回时，运行时会先检查取消信号，再交付录制策略和完成事件。信号随后复位也不会重新开放运行。若此时读取信号抛出一般运行时异常，保留已完成的响应、用量与工具结果，未执行的同组动作按调用 ID 回填 `ToolResult.Failed`，整次运行以 `FAILED` 结束。宿主应检查逐项结果，避免重复执行已成功的外部操作。
+
 更多边界见[句柄与竞态测试](src/test/java/io/github/nondirectional/nonchain/agent/RunHandleTest.java)。
+
+## 观察进度与记录 Trace
+
+业务结果、运行进度和遥测需要分别授权。下面的通道只交给对应的消费者。
+
+| 入口 | 可见信息 |
+| --- | --- |
+| `onText`、`onThinking` | 各自启用流式调用，只交付正文或思考增量。思考增量仅交给显式绑定的可信接收者 |
+| `notice(kind, text)`、`onNotice` | 宿主添加并单独订阅的界面通知。类型可为空，未绑定接收者时丢弃。通知不进入模型、事件回放或 Trace |
+| `onEvent`、`RunHandle.subscribe` | 运行、步骤、模型和工具的进度。工具按步骤号和原始顺序中的位置关联，序号从 1 开始。开始处理请求不代表已经执行外部操作。模型异常见 `ModelFailed`，工具结果类别见 `ToolFinished.outcome()` |
+| `RunResult` | 授权业务方可读取最终正文和各步原始模型响应，包括模型提供的思考内容、工具调用和结构化结果。不要把整个结果转发给进度订阅者 |
+| `Telemetry` | 默认关闭。开启元数据记录后保存运行状态、步骤数、窗口、用量、耗时和父子关联 |
+
+下面是一个独立方法体。存储只保留最近访问的 100 次运行。宿主先校验归属，再用完整会话键和运行 ID 读取记录。
+
+```java
+var traces = new InMemoryTraceStore(100);
+var runtime = AgentRuntime.builder().telemetry(Telemetry.metadata(traces)).build();
+var model = ScriptedChatModel.of(ModelResponse.text("已安排"));
+var assistant = AgentSpec.builder().name("travel").model(model).build();
+var request = RunRequest.builder().identity(new RunIdentity("demo", "alice"))
+        .sessionId("trip").input("安排明天的行程").build();
+var result = runtime.run(assistant, request);
+var trace = traces.find(SessionKey.of(assistant, request), result.runId()).orElseThrow();
+var restored = TraceCodec.decode(TraceCodec.encode(trace));
+System.out.println(restored.status() + " " + restored.spans().size());
+model.assertExhausted();
+```
+
+此例输出 `COMPLETED 2`，包含一个运行和一个模型调用。Trace 在终态交付前按整次运行保存。JSON 不包含会话键。调用方应从可信存储按归属读取，不能把外部 JSON 或运行 ID 当成访问凭证。属性中的整数使用 `Long`，小数使用有限的 `Double`。属性最多嵌套 32 层。读写时键名最长 50,000，字符串值最长 20,000,000，均按 Java 的 `String.length()` 计算。
+
+记录内容要同时配置 `Telemetry.recording(store, policy)` 和请求的 `allowContentRecording(true)`。宿主策略按会话与字段接收原文，返回允许保存的脱敏值，返回 `null` 跳过该字段。私密请求始终只记录元数据。策略抛出非致命异常或返回超长值时，丢弃整次运行已收集的正文，保留元数据。存储失败不改变业务结果。受信策略必须支持并发，不得在策略内转发或记录原文。
+
+例如，只记录已去除敏感内容的回答时，策略可对 `TracePolicy.Field.ANSWER` 返回业务脱敏结果，对其他字段返回 `null`。录制策略按原始消息角色区分指令和用户输入。适配器合并角色或添加内容后，只使用实际消息条数做统计。工具参数和结果只有成功动作才可能交给策略，后续请求不会把工具结果重新当作用户文本交付。
+
+模型的思考字段、图片字节、原始异常和界面通知始终不进入 Trace。层级和隐私边界见[追踪测试](src/test/java/io/github/nondirectional/nonchain/agent/RunTraceTest.java)和[隐私测试](src/test/java/io/github/nondirectional/nonchain/agent/RunPrivacyTest.java)。
 
 ## 运行时的边界
 
