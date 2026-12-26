@@ -103,6 +103,12 @@ for (var entry : source.entrySet()) {
 
 从声明的记录字段直接生成不可变参数视图。先写 JSON 再解析会让合法的长数值因科学计数法的指数增长而超出解析上限，例如 997 个 1 后跟 `e10`。保留原始输入限制，并用[参数测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/ToolParametersTest.java)核对精度和嵌套集合的不可变性。读写共用 `OutputJson.MAX_NESTING_DEPTH`，进入对象或数组时计深。只在访问子元素时检查会放过最内层为空的越界容器。用[结果往返测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/ToolOutputTest.java)验证 128 层可读回、129 层不能写出。
 
+## 拦截器如何处理工具结果
+
+前置拦截器只能继续或拒绝。后置链只接收 `ToolResult.Executed`，不允许改写拒绝与取消。失败回填的公开文字由宿主显式提供。成功的业务值也可能恰好是 `TOOL_DENIED`。用结果类型决定回填、通知与 Trace 状态。每次后置处理都可能改变权限，最后一个回调返回后也要复核，防止把尚未完成检查的内容交给模型和录制策略。
+
+只限制回调的返回类型仍会漏掉异常路径。例如后置回调对已取消的缓存任务调用 `future.join()` 会抛出 `CancellationException`。直接把异常传到工具分发器会终止整组调用。准备回调和拦截器必须先核对当前运行的取消信号，独立依赖取消只让本次调用失败。用[双调用回归测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolInterceptorsTest.java)核对这两条路径的第二个处理器调用次数、回填 ID 和下一轮模型发送次数。
+
 ## 构建与消费验证
 
 ```sh

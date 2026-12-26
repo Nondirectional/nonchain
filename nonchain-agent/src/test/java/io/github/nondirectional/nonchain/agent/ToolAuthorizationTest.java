@@ -238,7 +238,7 @@ class ToolAuthorizationTest {
         var session = Session.empty(SessionKey.of(spec, request));
         var origin = new Run(spec, request, session);
         var other = new Run(spec, request, session);
-        var executor = new ToolExecutor(a -> true, a -> {});
+        var executor = new ToolExecutor(a -> true, a -> {}, List.of(), List.of());
         var snapshot = executor.discover(origin);
         var value = snapshot.executeOne(other, 1, 1, 1, new ToolCall("id", "read", "{}"));
         assertEquals(new ToolResult.Denied(TOOL_NOT_AVAILABLE), value.result());

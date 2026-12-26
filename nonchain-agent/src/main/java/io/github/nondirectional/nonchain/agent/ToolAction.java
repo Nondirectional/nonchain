@@ -15,9 +15,8 @@ public record ToolAction(String callId, ToolResult result) {
 
     Message asMessage() {
         return Message.toolResult(callId, switch (result) {
-            case ToolResult.Success success -> success.content();
+            case ToolResult.Executed executed -> executed.content();
             case ToolResult.Denied denied -> denied.code().name();
-            case ToolResult.Failed ignored -> "TOOL_FAILED";
             case ToolResult.Cancelled ignored -> "TOOL_CANCELLED";
         });
     }

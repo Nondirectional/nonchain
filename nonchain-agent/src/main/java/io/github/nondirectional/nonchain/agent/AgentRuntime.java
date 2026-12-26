@@ -2,12 +2,16 @@ package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.core.RunId;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /** Application-scoped entry point. User-specific data belongs to a single run. */
 public final class AgentRuntime implements AutoCloseable {
@@ -18,7 +22,8 @@ public final class AgentRuntime implements AutoCloseable {
     private volatile boolean closed;
 
     private AgentRuntime(Builder builder) {
-        engine = new RunEngine(new ToolExecutor(builder.authorization, builder.onToolAttempt), builder.diagnostics);
+        var tools = new ToolExecutor(builder.authorization, builder.onToolAttempt, builder.before, builder.after);
+        engine = new RunEngine(tools, builder.diagnostics);
         telemetry = builder.telemetry;
         executor = builder.executor;
         asyncSlots = new Semaphore(builder.maxConcurrentAsyncRuns);
@@ -101,6 +106,8 @@ public final class AgentRuntime implements AutoCloseable {
         private int maxConcurrentAsyncRuns = 128;
         private ToolAuthorization authorization = access -> false;
         private Consumer<ToolAccess> onToolAttempt = access -> {};
+        private final List<Predicate<ToolAccess>> before = new ArrayList<>();
+        private final List<BiFunction<ToolAccess, ToolResult.Executed, ToolResult.Executed>> after = new ArrayList<>();
 
         private Builder() {}
 
@@ -131,6 +138,21 @@ public final class AgentRuntime implements AutoCloseable {
         /** Trusted pre-execution callback. Permission and cancellation are checked again on return. */
         public Builder onToolAttempt(Consumer<ToolAccess> listener) {
             onToolAttempt = Objects.requireNonNull(listener, "tool attempt listener");
+            return this;
+        }
+
+        /** Append a trusted guard for authorized, validated calls. Returning false stops the chain and denies. */
+        public Builder beforeToolCall(Predicate<ToolAccess> interceptor) {
+            before.add(Objects.requireNonNull(interceptor, "before tool call"));
+            return this;
+        }
+
+        /**
+         * Append a transformation of a handler's success or safe failure. Never receives a denial or cancellation.
+         * The returned content is intended for the model. Interceptors must support concurrent calls.
+         */
+        public Builder afterToolCall(BiFunction<ToolAccess, ToolResult.Executed, ToolResult.Executed> interceptor) {
+            after.add(Objects.requireNonNull(interceptor, "after tool call"));
             return this;
         }
 

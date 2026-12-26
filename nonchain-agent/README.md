@@ -211,6 +211,43 @@ model.assertExhausted();
 
 参见[资源隔离](src/test/java/io/github/nondirectional/nonchain/agent/HostResourcesTest.java)、[授权与撤权](src/test/java/io/github/nondirectional/nonchain/agent/ToolAuthorizationTest.java)和[诊断隐私](src/test/java/io/github/nondirectional/nonchain/agent/ToolPrivacyTest.java)。
 
+## 拦截工具调用
+
+下面的前置拦截器只放行公开指南。后置拦截器把内部编号替换成公开提示。被拒绝的第二个调用会跳过后置处理。
+
+```java
+record Read(String path) {}
+var read = Tool.define("read", "读取文档", Read.class, String.class,
+        (context, input) -> "已读取，内部编号 123");
+var model = ScriptedChatModel.of(ModelResponse.tools(java.util.List.of(
+        new ToolCall("a", "read", "{\"path\":\"public/guide\"}"),
+        new ToolCall("b", "read", "{\"path\":\"internal/guide\"}"))),
+        ModelResponse.text("已读取公开文档"));
+var assistant = AgentSpec.builder().name("guide").model(model).tools(read).build();
+var request = RunRequest.builder().identity(new RunIdentity("demo", "alice"))
+        .sessionId("docs").input("读取指南").build();
+try (var runtime = AgentRuntime.builder()
+        .authorization(access -> access.toolName().equals("read"))
+        .beforeToolCall(access -> "public/guide".equals(access.arguments().get("path")))
+        .afterToolCall((access, result) -> result instanceof ToolResult.Success
+                ? new ToolResult.Success("已读取") : new ToolResult.Failed("请稍后重试"))
+        .build()) {
+    var actions = runtime.run(assistant, request).steps().getFirst().toolResults();
+    System.out.println(((ToolResult.Success) actions.getFirst().result()).content());
+    System.out.println(((ToolResult.Denied) actions.getLast().result()).code());
+}
+model.assertExhausted();
+```
+
+输出依次为 `已读取` 和 `TOOL_DENIED`。拦截器由宿主注册，按各自的注册顺序执行。运行时在构建时复制列表，共享的回调须支持并发。
+
+1. 通过本轮发现、目标检查、授权、参数绑定和 `onToolAttempt` 后，前置拦截器依次取得绑定后的只读参数。返回 `false` 时直接拒绝，不调用剩余拦截器或处理器。每次放行后都要重新校验取消和权限。
+2. 处理器正常返回或抛出普通异常时，后置拦截器依次收到上一步的 `ToolResult.Executed`。其中只有 `Success` 与 `Failed`。可以脱敏、提供替代结果或用 `new ToolResult.Failed("公开提示")` 保留失败状态。框架默认只给出 `TOOL_FAILED`。请确保替代文字可以交给模型。
+3. 拦截器抛出普通异常或返回空结果时，调用以固定的失败结果结束。准备回调或拦截器遇到已取消的独立任务时，只有运行本身也收到取消信号才会取消整次运行。取消或撤权会阻止继续处理和交付中间内容。已经产生的外部副作用不会回滚，框架不会自动重试该调用。
+4. 事件和 Trace 以最终结果类型为准。成功的业务文本即使碰巧是 `TOOL_DENIED`，仍然按成功处理。授权拒绝只能带公开码，不能被当作普通执行错误改写。
+
+参见[工具参数测试](src/test/java/io/github/nondirectional/nonchain/agent/ToolArgumentsTest.java)、[拦截链测试](src/test/java/io/github/nondirectional/nonchain/agent/ToolInterceptorsTest.java)和[结果类型测试](src/test/java/io/github/nondirectional/nonchain/agent/ToolResultTest.java)。
+
 ## 运行时的边界
 
 - `AgentSpec.name` 是稳定的 Agent 标识。同一个租户、用户和会话下，需要分开保存历史的 Agent 应使用不同名称。默认普通步数 10，收尾额度 3，设为 0 可禁用收尾。
@@ -234,4 +271,4 @@ model.assertExhausted();
 
 模型请求工具时，`step.toolResults()` 按原调用 ID 和顺序提供结构化结果，整组回填后才发送下一次请求。缺少授权时返回 `ToolResult.Denied` 与公开码 `TOOL_NOT_AVAILABLE`。成功的字符串直接回填，其他允许的业务值以 JSON 回填。
 
-从仓库根目录运行 `mvn -f nonchain-parent/pom.xml -pl :nonchain-agent -am clean test`。参见[定义与快照](src/test/java/io/github/nondirectional/nonchain/agent/RunDefinitionTest.java)、[单轮边界](src/test/java/io/github/nondirectional/nonchain/agent/SingleStepTest.java)、[并发隔离](src/test/java/io/github/nondirectional/nonchain/agent/RunIsolationTest.java)、[多轮与工具](src/test/java/io/github/nondirectional/nonchain/agent/RunLoopTest.java)和[终态测试](src/test/java/io/github/nondirectional/nonchain/agent/RunTerminationTest.java)。拦截器和会话存储的进度见[路线图](../docs/overview/refactor-1.0.md)。
+从仓库根目录运行 `mvn -f nonchain-parent/pom.xml -pl :nonchain-agent -am clean test`。参见[定义与快照](src/test/java/io/github/nondirectional/nonchain/agent/RunDefinitionTest.java)、[单轮边界](src/test/java/io/github/nondirectional/nonchain/agent/SingleStepTest.java)、[并发隔离](src/test/java/io/github/nondirectional/nonchain/agent/RunIsolationTest.java)、[多轮与工具](src/test/java/io/github/nondirectional/nonchain/agent/RunLoopTest.java)和[终态测试](src/test/java/io/github/nondirectional/nonchain/agent/RunTerminationTest.java)。并行调度和会话存储的进度见[路线图](../docs/overview/refactor-1.0.md)。
