@@ -32,6 +32,15 @@ for (var entry : source.entrySet()) {
 
 回归时用[同步与流式并发测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/RequestIsolationTest.java)检查参数隔离，用[消息测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/MessageTest.java)验证原容器和访问器都无法改写快照。工具增量按返回字段核对序号、ID、名称和参数，避免只比较复用的分片对象。
 
+## 兼容端点的请求边界
+
+验证适配器要检查本地回环服务实际收到的请求和次数。只看 SDK 的构造参数会漏掉传输层行为。
+
+- 自建客户端显式关闭 SDK 日志、自动重试和重定向，POST 正文只发送一次。仅设置 `maxRetries(0)` 时，OkHttp 仍可能在 `503` 和 `Retry-After: 0` 下重发。用[两个回环端点](../../providers/nonchain-openai/src/test/java/io/github/nondirectional/nonchain/openai/ProviderBoundaryTest.java)验证原地址仅一次、另一地址零次，并保留原始状态码。注入的客户端由宿主配置和关闭。
+- 只跳过私密请求的观察器仍会漏掉 SDK 自带的内容日志。用[独立进程](../../providers/nonchain-openai/src/test/java/io/github/nondirectional/nonchain/openai/SdkLoggingTest.java)设置 `OPENAI_LOG=debug`，核对请求、响应和异常正文中的标记均未输出。
+- 工具参数和结构化输出共用同一套 Schema 转换。SDK 对整个 Map 的默认转换会丢掉嵌套空值，使 `{"const":null}` 变成没有约束的 `{}`。递归构造 SDK 对象和数组，将显式空值编码成 `JsonNull`，在实际请求中检查节点存在且值为空。
+- [流式工具测试](../../providers/nonchain-openai/src/test/java/io/github/nondirectional/nonchain/openai/StreamingToolCallsTest.java)同时断言交付顺序和合并结果。后续分片可以省略 ID 或名称，但所有分片都缺少参数时不能补成空串。协议不完整时不发送完成标记。
+
 ## 构建与消费验证
 
 ```sh
