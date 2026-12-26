@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 10
+- **Total Sessions**: 11
 - **Last Active**: 2026-12-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~218 | Active |
+| `journal-1.md` | ~235 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 11 | 2026-12-26 | P1-04 迁移 OpenAI 兼容、DashScope 和 vLLM 适配 | `1a89657c4912e14140c4204a494fe5f1bcbf864e` | `main` |
 | 10 | 2026-12-26 | P1-03 建立离线模型脚本、假工具和事件断言 | `dce890467b301954463f2a513e89f56762fdd01d` | `main` |
 | 9 | 2026-12-26 | P1-02 实现不可变模型协议与并发请求隔离 | `0fa949c18dbb729042dade4ba30c2d991cb87a82` | `main` |
 | 8 | 2026-12-26 | P1-01 建立 Java 21 模块、BOM 和独立模型应用 | `7af5dddb44bb6752e459e7cf6592068c2df45168` | `main` |

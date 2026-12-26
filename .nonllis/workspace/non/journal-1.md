@@ -216,3 +216,20 @@
 - 记录　发现传递依赖掩盖了 Testkit 对 core 类型的直接引用，将检查封装为 ModelRequest.throwIfCancelled()，实际字节码仅直接引用 java.base 和模型模块。增加规范并重新验证。
 - 记录　派发 worker=0，独立评审 reviewer=2，初审约 66 秒、终审约 65 秒。
 - 待办　P1-04 迁移 OpenAI 兼容、DashScope、vLLM 适配并运行本地模拟端点测试。
+
+
+## Session 11: P1-04 迁移 OpenAI 兼容、DashScope 和 vLLM 适配
+<!-- nonllis:session 11 -->
+
+- **Date**: 2026-12-26 · **Task**: 12-26-p1-04-openai-adapters · **Branch**: `main`
+- 摘要　迁移 OpenAI 兼容、DashScope 和 vLLM 的对话、向量及评分协议，验证多模态、工具分片和传输边界，勾选 P1-04。
+- 提交　`1a89657c4912e14140c4204a494fe5f1bcbf864e` feat(openai): 迁移兼容端点、流式工具和向量评分并完成 P1-04
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 通过，68 项全过，含 27 项适配器测试。
+- 验证　JDK 11、17、21 隔离根 mvn -o clean verify 通过，分别 628、628、696 项全部运行。
+- 验证　javac --release 21 -Xlint:all -Werror、jdeps、BOM 独立消费、依赖正反例和三次独立 JVM 示例退出检查通过。
+- 验证　19 条旧行为核对、场景 01 与 README 编译及回环验证、四类协议探针、44 个文档链接、22 个锚点及 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p1_04_final（终审），/root/p1_04_verify、/root/p1_04_validation、/root/p1_04_recheck、/root/p1_04_review): 独立只读终审通过。28 份文件、三类端点同步与流式协议、工具分片、隐私及客户端所有权、向量、评分、19 条迁移映射、依赖、文档和三套构建均验收通过。
+- 记录　默认自建 SDK 客户端显式关闭内容日志、重定向和重试，使用单次发送的请求体；借用客户端由宿主管理。测试均使用回环合成数据。
+- 记录　前三次评审查出 SDK 调试日志、工具参数与类型、嵌套空值、截断向量、503 重发与跨地址重定向。主会话逐一复现并修复，每轮完成全量复验与独立复审。补充逐字段增量断言和规范后通过独立终审。
+- 记录　派发 worker=0，独立 reviewer=5，各约 138、149、199、136、134 秒。
+- 待办　P1-05 从 Java 记录生成 Schema，区分响应解析和字段校验。
