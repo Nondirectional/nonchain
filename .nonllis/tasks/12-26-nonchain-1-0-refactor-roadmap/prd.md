@@ -1,6 +1,6 @@
 # 记录 Nonchain 1.0 重构方案和分阶段 TODO 清单
 
-Tier: trivial
+Tier: normal
 
 ## Goal
 
