@@ -54,6 +54,14 @@ public sealed interface RunEvent {
         }
     }
 
+    /** A denial may precede execution and therefore have no ToolStarted or ToolFinished event. */
+    record ToolDenied(RunId runId, int number, int position, ToolResult.DenialCode code) implements RunEvent {
+        public ToolDenied {
+            checkAction(runId, number, position);
+            Objects.requireNonNull(code, "code");
+        }
+    }
+
     enum ToolOutcome {
         SUCCEEDED, DENIED, FAILED, CANCELLED
     }

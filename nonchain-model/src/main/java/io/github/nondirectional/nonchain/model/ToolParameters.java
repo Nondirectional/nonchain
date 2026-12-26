@@ -1,5 +1,6 @@
 package io.github.nondirectional.nonchain.model;
 
+import java.util.Map;
 import java.util.Objects;
 
 /** Reusable schema and strict argument binding for a record supplied by the tool author. */
@@ -27,7 +28,16 @@ public final class ToolParameters<T extends Record> {
 
     /** Missing argument text is equivalent to an empty object. Required fields still have to be present. */
     public T parse(String json) {
-        var value = OutputJson.read(json == null || json.isBlank() ? "{}" : json);
-        return type.cast(OutputBinding.bind(shape, value, "$"));
+        return bind(ToolArguments.parse(json));
+    }
+
+    /** Inspect the actual bound fields, including any normalization by the host's record constructor. */
+    public Map<String, Object> values(T input) {
+        return ToolValues.arguments(shape, input);
+    }
+
+    /** Use the very same JSON object that was inspected by the host. */
+    public T bind(ToolArguments arguments) {
+        return type.cast(Objects.requireNonNull(arguments, "arguments").bind(shape));
     }
 }

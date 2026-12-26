@@ -18,7 +18,7 @@ public final class AgentRuntime implements AutoCloseable {
     private volatile boolean closed;
 
     private AgentRuntime(Builder builder) {
-        engine = new RunEngine(ToolDispatcher.NONE, builder.diagnostics);
+        engine = new RunEngine(new ToolExecutor(builder.authorization, builder.onToolAttempt), builder.diagnostics);
         telemetry = builder.telemetry;
         executor = builder.executor;
         asyncSlots = new Semaphore(builder.maxConcurrentAsyncRuns);
@@ -99,6 +99,8 @@ public final class AgentRuntime implements AutoCloseable {
         private Telemetry telemetry = Telemetry.off();
         private Executor executor = command -> Thread.ofVirtual().inheritInheritableThreadLocals(false).start(command);
         private int maxConcurrentAsyncRuns = 128;
+        private ToolAuthorization authorization = access -> false;
+        private Consumer<ToolAccess> onToolAttempt = access -> {};
 
         private Builder() {}
 
@@ -117,6 +119,18 @@ public final class AgentRuntime implements AutoCloseable {
                 throw new IllegalArgumentException("Asynchronous run limit must be positive");
             }
             maxConcurrentAsyncRuns = value;
+            return this;
+        }
+
+        /** Authorize each candidate and each concrete call. The default denies all tools. */
+        public Builder authorization(ToolAuthorization policy) {
+            authorization = Objects.requireNonNull(policy, "authorization");
+            return this;
+        }
+
+        /** Trusted pre-execution callback. Permission and cancellation are checked again on return. */
+        public Builder onToolAttempt(Consumer<ToolAccess> listener) {
+            onToolAttempt = Objects.requireNonNull(listener, "tool attempt listener");
             return this;
         }
 

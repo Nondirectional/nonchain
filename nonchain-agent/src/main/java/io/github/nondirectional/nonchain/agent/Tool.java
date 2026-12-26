@@ -1,5 +1,7 @@
 package io.github.nondirectional.nonchain.agent;
 
+import io.github.nondirectional.nonchain.model.ToolArguments;
+import io.github.nondirectional.nonchain.model.ToolOutput;
 import io.github.nondirectional.nonchain.model.ToolParameters;
 import io.github.nondirectional.nonchain.model.ToolSchema;
 
@@ -7,10 +9,11 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.math.BigDecimal;
-import java.math.BigInteger;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Callable;
 
 /** A shared tool definition. Only the runtime can supply the invocation context. */
 public final class Tool<I extends Record, O> {
@@ -19,29 +22,58 @@ public final class Tool<I extends Record, O> {
         O execute(ToolContext context, I input) throws Exception;
     }
 
-    private static final Set<Class<?>> SCALARS = Set.of(String.class, Boolean.class, Byte.class, Short.class,
-            Integer.class, Long.class, Float.class, Double.class, BigInteger.class, BigDecimal.class);
+    private static final Set<String> IDENTITY_FIELDS = Set.of("tenantId", "userId", "agentId", "sessionId");
 
     private final ToolSchema schema;
+    private final Class<I> inputType;
     private final ToolParameters<I> parameters;
+    private final ToolTargets targets;
     private final Class<?> outputType;
+    private final ToolOutput<O> formatter;
+    private final Set<String> ignoredFields;
     private final Handler<I, O> handler;
 
     private Tool(String name, String description, Class<I> input, Class<O> output, Handler<I, O> handler) {
         this.handler = Objects.requireNonNull(handler, "handler");
+        inputType = input;
         parameters = ToolParameters.of(input);
+        targets = null;
         schema = new ToolSchema(name, description, parameters.schema());
         outputType = MethodType.methodType(output).wrap().returnType();
-        if (outputType.isRecord()) {
-            ToolParameters.of(outputType.asSubclass(Record.class));
-        } else if (!SCALARS.contains(outputType) && !outputType.isEnum()) {
-            throw new IllegalArgumentException("Unsupported tool result type");
+        formatter = ToolOutput.of(output);
+        var ignored = new HashSet<>(IDENTITY_FIELDS);
+        for (var component : input.getRecordComponents()) {
+            ignored.remove(component.getName());
         }
+        ignoredFields = Set.copyOf(ignored);
     }
 
     public static <I extends Record, O> Tool<I, O> define(String name, String description, Class<I> input,
                                                         Class<O> output, Handler<I, O> handler) {
         return new Tool<>(name, description, input, output, handler);
+    }
+
+    private Tool(Tool<I, O> source, ToolTargets targets) {
+        this.targets = targets;
+        schema = targets.restrict(source.schema, targets.names());
+        inputType = source.inputType;
+        parameters = source.parameters;
+        outputType = source.outputType;
+        formatter = source.formatter;
+        ignoredFields = source.ignoredFields;
+        handler = source.handler;
+    }
+
+    /** Restrict a required string parameter. The runtime authorizes each candidate separately. */
+    public Tool<I, O> targets(String field, String... names) {
+        if (targets != null) {
+            throw new IllegalStateException("This tool already has a target field");
+        }
+        return new Tool<>(this, ToolTargets.of(inputType, field, names));
+    }
+
+    ToolTargets targets() {
+        return targets;
     }
 
     public ToolSchema schema() {
@@ -52,6 +84,26 @@ public final class Tool<I extends Record, O> {
         Objects.requireNonNull(context, "context").cancellation().throwIfCancelled();
         var input = parameters.parse(json);
         context.cancellation().throwIfCancelled();
+        return execute(context, input);
+    }
+
+    ToolArguments arguments(String json) {
+        return ToolArguments.parse(json).without(ignoredFields);
+    }
+
+    Bound bind(ToolContext context, ToolArguments arguments) {
+        var input = parameters.bind(arguments);
+        return new Bound(parameters.values(input), () -> formatter.format(execute(context, input)));
+    }
+
+    record Bound(Map<String, Object> values, Callable<String> action) {
+        @Override
+        public String toString() {
+            return "Bound[redacted]";
+        }
+    }
+
+    private O execute(ToolContext context, I input) throws Exception {
         var output = handler.execute(context, input);
         if (!outputType.isInstance(output)) {
             throw new IllegalArgumentException("Invalid tool result");
@@ -79,7 +131,7 @@ public final class Tool<I extends Record, O> {
 
     private static <I extends Record, O> Tool<I, O> bind(Object target, Method method, ToolDef definition,
                                                        Class<I> input, Class<O> output, boolean contextFirst) {
-        return define(definition.name(), definition.description(), input, output, (context, value) -> {
+        var tool = define(definition.name(), definition.description(), input, output, (context, value) -> {
             Object[] args = method.getParameterCount() == 1 ? new Object[]{value}
                     : contextFirst ? new Object[]{context, value} : new Object[]{value, context};
             try {
@@ -97,6 +149,8 @@ public final class Tool<I extends Record, O> {
                 throw new IllegalStateException("Tool invocation failed");
             }
         });
+        return definition.targetField().isEmpty() && definition.targets().length == 0 ? tool
+                : tool.targets(definition.targetField(), definition.targets());
     }
 
     private static IllegalArgumentException invalidSignature() {

@@ -95,6 +95,14 @@ for (var entry : source.entrySet()) {
 
 迁移时要对照旧断言核对 Schema 和实际绑定。只验证数组的总和或列表的长度会漏掉顺序颠倒。用[工具定义测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolSchemaTest.java)分别断言两种入口的元素值与顺序。整数列表生成 `integer` 并拒绝小数，浮点列表使用 `number`。旧版整数列表曾声明 `number`，收窄模型可提交的参数要在[迁移清单](../../docs/overview/test-migration-1.0.md)登记为主动变更。
 
+## 工具发现、资源与执行授权
+
+每轮从同一份发现结果生成模型 Schema 和执行允许集合。带目标的调用还要命中本轮给该工具开放的具体候选。用宿主的会话身份和原始资源键读取资源。按名称重新创建同类型的键也不能取得句柄。准备回调和开始事件可能撤销权限，返回后必须在发起下一项操作前复核。重放进度的订阅者可能稍后才收到事件，需要同步拦截时用授权策略或准备回调。
+
+原始业务字段和实际绑定的字段都要授权。例如输入映射按 `safe, admin` 排列，记录构造器换成 `TreeMap` 后第一项是 `admin`。用 `raw.equals(effective)` 跳过复核会误放行依赖遍历顺序的处理器。目标字段被替换时直接拒绝。用[撤权与归一化测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolAuthorizationTest.java)检查拒绝码、事件与处理器调用次数。
+
+从声明的记录字段直接生成不可变参数视图。先写 JSON 再解析会让合法的长数值因科学计数法的指数增长而超出解析上限，例如 997 个 1 后跟 `e10`。保留原始输入限制，并用[参数测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/ToolParametersTest.java)核对精度和嵌套集合的不可变性。读写共用 `OutputJson.MAX_NESTING_DEPTH`，进入对象或数组时计深。只在访问子元素时检查会放过最内层为空的越界容器。用[结果往返测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/ToolOutputTest.java)验证 128 层可读回、129 层不能写出。
+
 ## 构建与消费验证
 
 ```sh

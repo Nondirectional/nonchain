@@ -166,9 +166,50 @@ System.out.println(schema.name() + " " + schema.equals(weather.schema()));
 
 输出为 `weather true`。可在定义上使用 `.tools(weather)` 或 `.tools(catalog)`。每次设置都替换整个目录。`ToolCatalog.of` 保留注册顺序，`scan` 只扫描给定对象所属类直接声明的公开实例方法，按工具名排序。重名会拒绝注册。
 
-注解方法接受一个输入记录，另可在其前或后声明 `ToolContext`。运行时从宿主的运行信息提供上下文，模型参数不能注入身份。返回类型可以是记录、字符串、布尔值、受支持的数值或枚举，不能返回空值。使用命名模块时，需要让 Agent 能访问注解方法、模型库能访问记录的构造器。共享的处理器及其宿主对象应支持并发调用。
+注解方法接受一个输入记录，另可在其前或后声明 `ToolContext`。运行时从宿主的运行信息提供上下文，模型参数不能注入身份。返回类型可以是记录、字符串、布尔值、受支持的数值或枚举，不能返回空值。使用命名模块时，需要让 Agent 能访问注解方法、模型库能访问记录的构造器和访问器。共享的处理器及其宿主对象应支持并发调用。
 
 `AgentSpec.tools().schemas()` 供宿主查看全部注册信息。注册本身不授予权限。参见[Schema 和宿主注入测试](src/test/java/io/github/nondirectional/nonchain/agent/ToolSchemaTest.java)。
+
+## 让宿主决定哪些工具可以执行
+
+`authorization` 默认为拒绝。下面的脚本只允许查询杭州，模型能看到的 `city` 候选只有杭州。第二步核对工具结果之后才回答。
+
+```java
+record WeatherInput(String city) {}
+record WeatherOutput(String city, double temperature) {}
+
+var readings = ResourceKey.of("temperature", Double.class);
+var weather = Tool.define("weather", "查询天气", WeatherInput.class, WeatherOutput.class,
+        (context, input) -> new WeatherOutput(input.city(), context.require(readings)))
+        .targets("city", "杭州", "上海");
+var model = ScriptedChatModel.builder().reply(ModelResponse.tools(java.util.List.of(
+        new ToolCall("a", "weather", "{\"city\":\"杭州\"}")))).respond(call -> {
+    var result = call.request().messages().getLast();
+    if (!result.equals(Message.toolResult("a", "{\"city\":\"杭州\",\"temperature\":22.0}"))) {
+        throw new IllegalStateException("未取得授权的天气结果");
+    }
+    return ModelResponse.text("杭州现在 22 ℃");
+}).build();
+var assistant = AgentSpec.builder().name("travel").model(model).tools(weather).build();
+var request = RunRequest.builder().identity(new RunIdentity("demo", "alice"))
+        .resource(readings, 22.0).sessionId("trip").input("杭州现在几度？").build();
+try (var runtime = AgentRuntime.builder().authorization(access ->
+        access.context().identity().equals(new RunIdentity("demo", "alice"))
+                && access.toolName().equals("weather")
+                && access.target().filter("杭州"::equals).isPresent()).build()) {
+    System.out.println(runtime.run(assistant, request).output());
+}
+model.assertExhausted();
+```
+
+输出为 `杭州现在 22 ℃`。`ResourceKey` 按对象身份匹配。同名、同类型的新键无法取回资源。`get(key)` 返回可选值，`require(key)` 在缺失时抛出异常。请求只冻结绑定，实际句柄仍归宿主管理。宿主负责校验资源归属，工具作者负责限制返回的业务数据。不要把凭据写进工具描述、结果或日志。
+
+- `ToolAccess.discovery()` 为真时尚无调用 ID 或参数。声明 `targets` 后逐个询问具体候选，由本轮获准候选生成 `enum`。对应的注解写法为 `@ToolDef(name = "weather", description = "查询天气", targetField = "city", targets = {"杭州", "上海"})`。目标字段必须是必填字符串。没有目标的工具按名称询问。
+- 执行时先核对本轮快照和目标，再用 `arguments()` 检查业务参数。未声明的 `tenantId`、`userId`、`agentId`、`sessionId` 会被忽略。同名的已声明字段按普通业务参数处理。只信任 `context().identity()` 和 `context().session()`。构造器改变目标会被拒绝，其他归一化后的值也须通过策略。构造器、访问器和相等性方法应当纯粹、稳定。
+- 策略须支持并发和重复检查，及时反映权限变化。可信的 `onToolAttempt` 回调收到获准的实际参数，返回后再次校验。若此时撤权，仅发 `ToolDenied`，没有执行起止事件。发布 `ToolStarted` 并完成本次同步交付后还会复核。通过 `RunHandle.subscribe` 订阅时，如果其他线程仍在回放进度，订阅者可能晚于实际调用收到开始事件。需要在执行前作决定时请用授权策略或 `onToolAttempt`。对必须与授权原子完成的外部写入，宿主应在目标服务内再次校验。
+- 未发现的名称返回 `TOOL_NOT_AVAILABLE`，未获准的目标返回 `TOOL_TARGET_NOT_ALLOWED`，执行时拒绝或策略异常分别返回 `TOOL_DENIED` 和 `TOOL_AUTH_ERROR`。发现阶段的策略异常会隐藏相应候选。拒绝事件只含运行 ID、步骤、位置和公开码。策略诊断不进入模型、事件或 Trace。
+
+参见[资源隔离](src/test/java/io/github/nondirectional/nonchain/agent/HostResourcesTest.java)、[授权与撤权](src/test/java/io/github/nondirectional/nonchain/agent/ToolAuthorizationTest.java)和[诊断隐私](src/test/java/io/github/nondirectional/nonchain/agent/ToolPrivacyTest.java)。
 
 ## 运行时的边界
 
@@ -191,6 +232,6 @@ System.out.println(schema.name() + " " + schema.equals(weather.schema()));
 
 普通轮次结束且仍需继续时，只在第一轮收尾前追加一次收尾提示。调用配额包括收尾轮，和上下文 Token 预算分开计算。步数和调用配额同时耗尽时返回 `STEP_LIMIT_REACHED`。
 
-模型请求工具时，`step.toolResults()` 按原调用 ID 和顺序提供结构化结果，整组回填后才发送下一次请求。当前公共入口默认不向模型开放已注册的工具。缺少授权时返回 `ToolResult.Denied` 与公开码 `TOOL_NOT_AVAILABLE`。循环测试用包内假工具验证成功与拒绝，不会执行外部操作。
+模型请求工具时，`step.toolResults()` 按原调用 ID 和顺序提供结构化结果，整组回填后才发送下一次请求。缺少授权时返回 `ToolResult.Denied` 与公开码 `TOOL_NOT_AVAILABLE`。成功的字符串直接回填，其他允许的业务值以 JSON 回填。
 
-从仓库根目录运行 `mvn -f nonchain-parent/pom.xml -pl :nonchain-agent -am clean test`。参见[定义与快照](src/test/java/io/github/nondirectional/nonchain/agent/RunDefinitionTest.java)、[单轮边界](src/test/java/io/github/nondirectional/nonchain/agent/SingleStepTest.java)、[并发隔离](src/test/java/io/github/nondirectional/nonchain/agent/RunIsolationTest.java)、[多轮与工具](src/test/java/io/github/nondirectional/nonchain/agent/RunLoopTest.java)和[终态测试](src/test/java/io/github/nondirectional/nonchain/agent/RunTerminationTest.java)。工具授权和会话存储的进度见[路线图](../docs/overview/refactor-1.0.md)。
+从仓库根目录运行 `mvn -f nonchain-parent/pom.xml -pl :nonchain-agent -am clean test`。参见[定义与快照](src/test/java/io/github/nondirectional/nonchain/agent/RunDefinitionTest.java)、[单轮边界](src/test/java/io/github/nondirectional/nonchain/agent/SingleStepTest.java)、[并发隔离](src/test/java/io/github/nondirectional/nonchain/agent/RunIsolationTest.java)、[多轮与工具](src/test/java/io/github/nondirectional/nonchain/agent/RunLoopTest.java)和[终态测试](src/test/java/io/github/nondirectional/nonchain/agent/RunTerminationTest.java)。拦截器和会话存储的进度见[路线图](../docs/overview/refactor-1.0.md)。

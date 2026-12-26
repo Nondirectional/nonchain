@@ -11,4 +11,9 @@ import java.lang.annotation.Target;
 public @interface ToolDef {
     String name();
     String description();
+
+    /** Set together with targets to restrict one required string field. */
+    String targetField() default "";
+
+    String[] targets() default {};
 }

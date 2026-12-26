@@ -84,7 +84,7 @@ final class OutputBinding {
         return List.copyOf(values);
     }
 
-    private static Object dictionary(OutputShape element, Object input, String path) {
+    static Map<String, Object> dictionary(OutputShape element, Object input, String path) {
         if (!(input instanceof Map<?, ?> object)) {
             throw new OutputValidationException(path);
         }

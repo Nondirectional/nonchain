@@ -12,11 +12,13 @@ import java.util.LinkedHashMap;
 
 /** Parse the entire document before calling any host constructor or checking field types. */
 final class OutputJson {
+    static final int MAX_NESTING_DEPTH = 128;
+
     private static final JsonFactory FACTORY = JsonFactory.builder()
             .disable(JsonFactory.Feature.INTERN_FIELD_NAMES)
             .disable(JsonFactory.Feature.CANONICALIZE_FIELD_NAMES)
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-            .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(128).build())
+            .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(MAX_NESTING_DEPTH).build())
             .build();
 
     private OutputJson() {}

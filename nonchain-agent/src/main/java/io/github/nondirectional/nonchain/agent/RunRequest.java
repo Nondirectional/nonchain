@@ -6,7 +6,9 @@ import io.github.nondirectional.nonchain.model.Message;
 import io.github.nondirectional.nonchain.model.TextPart;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -24,6 +26,7 @@ public final class RunRequest {
     private final Consumer<RunNotice> noticeSink;
     private final boolean allowContentRecording;
     private final Consumer<RunEvent> events;
+    private final Map<ResourceKey<?>, Object> resources;
 
     private RunRequest(Builder builder) {
         identity = Objects.requireNonNull(builder.identity, "identity");
@@ -45,6 +48,7 @@ public final class RunRequest {
         noticeSink = builder.noticeSink;
         allowContentRecording = builder.allowContentRecording && !privateContext;
         events = builder.events;
+        resources = Map.copyOf(builder.resources);
     }
 
     public static Builder builder() {
@@ -103,6 +107,10 @@ public final class RunRequest {
 
     private record Notice(String kind, String text) {}
 
+    Map<ResourceKey<?>, Object> resources() {
+        return resources;
+    }
+
     Consumer<RunEvent> events() {
         return events;
     }
@@ -120,6 +128,7 @@ public final class RunRequest {
         private Consumer<RunNotice> noticeSink;
         private boolean allowContentRecording;
         private Consumer<RunEvent> events = ignored -> {};
+        private final Map<ResourceKey<?>, Object> resources = new HashMap<>();
 
         private Builder() {}
 
@@ -139,6 +148,12 @@ public final class RunRequest {
 
         public Builder input(Message value) {
             input = value;
+            return this;
+        }
+
+        /** Borrow the value for this run. Building freezes the bindings, leaving each value with its owner. */
+        public <T> Builder resource(ResourceKey<T> key, T value) {
+            resources.put(key, Objects.requireNonNull(key, "resource key").checked(value));
             return this;
         }
 

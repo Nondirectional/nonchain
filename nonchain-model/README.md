@@ -62,3 +62,9 @@ var usage = response.usage();
 - `Map<String, T>` 对每个值按声明类型校验。`Map<String, Object>` 保留 JSON 原生对象、列表、字符串、布尔值、空值和数字，整数用 `BigInteger`，小数用 `BigDecimal`。数据中的类名只是普通字符串，框架不会据此加载类。
 
 参见[参数绑定测试](src/test/java/io/github/nondirectional/nonchain/model/ToolParametersTest.java)和[在 Agent 中声明工具](../nonchain-agent/README.md#声明工具)。
+
+## 工具输入与结果的 JSON 边界
+
+调用 `ToolArguments.parse(json)` 后，可先通过 `values()` 检查只读参数，再把同一个对象交给 `ToolParameters.bind`。`without` 仅去掉指定的顶层键。`ToolParameters.values(record)` 直接读取实际业务记录，便于宿主在构造器归一化内容后再次校验。只读视图保留字段和集合的迭代顺序，整数用 `BigInteger`，小数用 `BigDecimal`。
+
+`ToolOutput.of(Output.class).format(result)` 原样保留字符串，其他标量和记录输出为 JSON。枚举使用 `name()`，空的 `Optional` 写作 `null`。记录访问器必须可访问，动态映射中的任意宿主对象、非有限数字和超过 128 层的值会被拒绝。对象和数组各占一层，空容器也计入。参见[输出测试](src/test/java/io/github/nondirectional/nonchain/model/ToolOutputTest.java)。
