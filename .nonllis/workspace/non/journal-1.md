@@ -199,3 +199,20 @@
 - 记录　修复调用方 Map 保存回调并改写 Schema 的快照漏洞，补充字面值分片断言和多系统能力门禁。反例先复现再全量复验，复审通过后沉淀规范，再次复验和终审通过。
 - 记录　派发 worker=0，独立评审 reviewer=3，首轮约 103 秒、复审约 79 秒、终审约 75 秒。
 - 待办　P1-03 实现脚本化模型、假工具与事件断言。
+
+
+## Session 10: P1-03 建立离线模型脚本、假工具和事件断言
+<!-- nonllis:session 10 -->
+
+- **Date**: 2026-12-26 · **Task**: 12-26-p1-03-testkit · **Branch**: `main`
+- 摘要　完成 P1-03，提供按顺序领取步骤的脚本模型、假工具与通用事件断言，支持离线验证多轮调用和异常。
+- 提交　`dce890467b301954463f2a513e89f56762fdd01d` feat(testkit): 支持离线模型脚本和假工具并完成 P1-03
+- 验证　独立 mvn -o -B -ntp -f nonchain-parent/pom.xml clean verify 39 项通过，Testkit 9 项，三次交错调用重复 10 次通过。
+- 验证　JDK 11、17、21 根 mvn -o -B -ntp clean verify 分别通过 628、628、667 项，均无跳过。
+- 验证　javac --release 21 -Xlint:all -Werror 主测试编译、示例独立运行、jdeps 和依赖图检查通过。
+- 验证　GFM 35 个链接与 21 个锚点、git diff --check 和 16 个文件摘要均通过。
+- 复核　independent review (acp_reviewer /root/p1_03_final（终审），/root/p1_03_review（首轮）): 独立只读终审通过。核对 16 份文件中的模型脚本、工具配对、事件断言、交错调用、用量和快照，三套构建、依赖检查与文档验收通过。
+- 记录　脚本领取和调用记录在锁内，用户函数和监听器在锁外。假工具只承担测试侧配对，授权与实际执行留给 P3。
+- 记录　发现传递依赖掩盖了 Testkit 对 core 类型的直接引用，将检查封装为 ModelRequest.throwIfCancelled()，实际字节码仅直接引用 java.base 和模型模块。增加规范并重新验证。
+- 记录　派发 worker=0，独立评审 reviewer=2，初审约 66 秒、终审约 65 秒。
+- 待办　P1-04 迁移 OpenAI 兼容、DashScope、vLLM 适配并运行本地模拟端点测试。

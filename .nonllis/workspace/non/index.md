@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 9
+- **Total Sessions**: 10
 - **Last Active**: 2026-12-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~201 | Active |
+| `journal-1.md` | ~218 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 10 | 2026-12-26 | P1-03 建立离线模型脚本、假工具和事件断言 | `dce890467b301954463f2a513e89f56762fdd01d` | `main` |
 | 9 | 2026-12-26 | P1-02 实现不可变模型协议与并发请求隔离 | `0fa949c18dbb729042dade4ba30c2d991cb87a82` | `main` |
 | 8 | 2026-12-26 | P1-01 建立 Java 21 模块、BOM 和独立模型应用 | `7af5dddb44bb6752e459e7cf6592068c2df45168` | `main` |
 | 7 | 2026-12-26 | P0-03 分类现有测试并指定 Nonchain 1.0 回归测试位置 | `56b19608daf2dc153e313f4e366ad303a5f8c236` | `main` |
