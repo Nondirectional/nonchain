@@ -15,6 +15,7 @@ final class Run {
     final RunState state;
     final RunRecorder recorder;
     final CancellationToken cancellation;
+    final CancellationToken workerCancellation;
     private final Runnable releaseSlot;
 
     Run(AgentSpec spec, RunRequest request, Session session) {
@@ -29,6 +30,7 @@ final class Run {
         recorder = new RunRecorder(id, this.session.key(), telemetry, request.allowContentRecording());
         this.releaseSlot = releaseSlot;
         cancellation = control.combine(request.cancellation());
+        workerCancellation = control.workerSignal(request.cancellation());
         control.events.subscribe(request.events());
     }
 
@@ -48,10 +50,7 @@ final class Run {
 
     /** Decide before observers run. A reset of the host's signal cannot reopen this run. */
     boolean observeCancellation() {
-        if (cancellation.isCancelled()) {
-            control.cancel();
-        }
-        return control.cancelled();
+        return control.observeCancellation(request.cancellation());
     }
 
     RuntimeException signalFailure() {

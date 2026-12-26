@@ -40,7 +40,7 @@
 
 - [x] **P4-01** 按租户、用户、Agent、会话定位历史，验证两个用户使用相同外部会话名时数据隔离。 [会话加载和隔离测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SessionScopeTest.java)
 - [x] **P4-02** 实现版本化批量追加，验证并发旧版本写入被拒绝，必需的写入失败时不会先报告成功。 [并发与提交时序测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SessionCommitTest.java)
-- [ ] **P4-03** 记录有外部副作用的工具调用状态，验证下一轮超限或会话提交冲突时不会自动重复执行。
+- [x] **P4-03** 记录有外部副作用的工具调用状态，验证下一轮超限或会话提交冲突时不会自动重复执行。 [外部操作与恢复测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecoveryTest.java)
 - [ ] **P4-04** 分离[会话记录、工作上下文、运行状态和事件](#上下文会话与隐私)，验证动态资料每次运行加载一次且不重复写入历史。
 - [ ] **P4-05** 每轮按实际模型、可见消息和授权工具计算预算，验证恰好达限可以发送，超限请求零发送。
 - [ ] **P4-06** 实现资料裁剪、工具结果精简和增量摘要，验证连续压缩后保留约束与工具配对，摘要失败可退出。

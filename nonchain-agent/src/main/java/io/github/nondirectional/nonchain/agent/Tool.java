@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 
 /** A shared tool definition. Only the runtime can supply the invocation context. */
 public final class Tool<I extends Record, O> {
@@ -28,6 +29,7 @@ public final class Tool<I extends Record, O> {
     private final Class<I> inputType;
     private final ToolParameters<I> parameters;
     private final ToolTargets targets;
+    private final boolean sideEffects;
     private final Class<?> outputType;
     private final ToolOutput<O> formatter;
     private final Set<String> ignoredFields;
@@ -38,6 +40,7 @@ public final class Tool<I extends Record, O> {
         inputType = input;
         parameters = ToolParameters.of(input);
         targets = null;
+        sideEffects = false;
         schema = new ToolSchema(name, description, parameters.schema());
         outputType = MethodType.methodType(output).wrap().returnType();
         formatter = ToolOutput.of(output);
@@ -53,9 +56,10 @@ public final class Tool<I extends Record, O> {
         return new Tool<>(name, description, input, output, handler);
     }
 
-    private Tool(Tool<I, O> source, ToolTargets targets) {
+    private Tool(Tool<I, O> source, ToolTargets targets, boolean sideEffects) {
         this.targets = targets;
-        schema = targets.restrict(source.schema, targets.names());
+        this.sideEffects = sideEffects;
+        schema = targets == source.targets ? source.schema : targets.restrict(source.schema, targets.names());
         inputType = source.inputType;
         parameters = source.parameters;
         outputType = source.outputType;
@@ -69,7 +73,16 @@ public final class Tool<I extends Record, O> {
         if (targets != null) {
             throw new IllegalStateException("This tool already has a target field");
         }
-        return new Tool<>(this, ToolTargets.of(inputType, field, names));
+        return new Tool<>(this, ToolTargets.of(inputType, field, names), sideEffects);
+    }
+
+    /** Declare that invoking this handler may modify external state. Does not grant permission. */
+    public Tool<I, O> withSideEffects() {
+        return sideEffects ? this : new Tool<>(this, targets, true);
+    }
+
+    public boolean hasSideEffects() {
+        return sideEffects;
     }
 
     ToolTargets targets() {
@@ -84,7 +97,7 @@ public final class Tool<I extends Record, O> {
         Objects.requireNonNull(context, "context").cancellation().throwIfCancelled();
         var input = parameters.parse(json);
         context.cancellation().throwIfCancelled();
-        return execute(context, input);
+        return checked(handler.execute(context, input));
     }
 
     ToolArguments arguments(String json) {
@@ -93,18 +106,21 @@ public final class Tool<I extends Record, O> {
 
     Bound bind(ToolContext context, ToolArguments arguments) {
         var input = parameters.bind(arguments);
-        return new Bound(parameters.values(input), () -> formatter.format(execute(context, input)));
+        return new Bound(parameters.values(input), () -> {
+            O output = handler.execute(context, input);
+            // Record the return before calling user accessors, validating or encoding the output.
+            return () -> formatter.format(checked(output));
+        });
     }
 
-    record Bound(Map<String, Object> values, Callable<String> action) {
+    record Bound(Map<String, Object> values, Callable<Supplier<String>> action) {
         @Override
         public String toString() {
             return "Bound[redacted]";
         }
     }
 
-    private O execute(ToolContext context, I input) throws Exception {
-        var output = handler.execute(context, input);
+    private O checked(O output) {
         if (!outputType.isInstance(output)) {
             throw new IllegalArgumentException("Invalid tool result");
         }
@@ -149,6 +165,9 @@ public final class Tool<I extends Record, O> {
                 throw new IllegalStateException("Tool invocation failed");
             }
         });
+        if (definition.sideEffects()) {
+            tool = tool.withSideEffects();
+        }
         return definition.targetField().isEmpty() && definition.targets().length == 0 ? tool
                 : tool.targets(definition.targetField(), definition.targets());
     }

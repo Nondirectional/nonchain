@@ -10,19 +10,30 @@ import java.util.Optional;
 /** Host-supplied information for one tool invocation. Never part of the model's argument schema. */
 public final class ToolContext {
     private final RunId runId;
+    private final String idempotencyKey;
     private final SessionKey session;
     private final CancellationToken cancellation;
     private final Map<ResourceKey<?>, Object> resources;
 
     ToolContext(Run run) {
+        this(run, null);
+    }
+
+    ToolContext(Run run, ToolEffect operation) {
         runId = run.id;
+        idempotencyKey = operation == null ? null : operation.idempotencyKey();
         session = run.session.key();
-        cancellation = run.cancellation;
+        cancellation = run.workerCancellation;
         resources = run.request.resources();
     }
 
     public RunId runId() {
         return runId;
+    }
+
+    /** Present only for a specific call of a tool declared with side effects. Pass it to the external service. */
+    public Optional<String> idempotencyKey() {
+        return Optional.ofNullable(idempotencyKey);
     }
 
     public RunIdentity identity() {

@@ -11,6 +11,7 @@ import java.util.OptionalLong;
 
 /** Owned by the thread advancing one run. Results receive a snapshot. */
 final class RunState {
+    final RunEffects effects = new RunEffects();
     private final List<Message> messages = new ArrayList<>();
     private final List<Message> additions = new ArrayList<>();
     private final List<Step> steps = new ArrayList<>();
@@ -125,6 +126,6 @@ final class RunState {
             available = steps.getLast().response().text();
         }
         var total = inFlight == null ? usage : Optional.<TokenUsage>empty();
-        return new RunResult(id, status, available, steps, total, window, failure);
+        return new RunResult(id, status, available, steps, total, window, failure, effects.snapshot());
     }
 }

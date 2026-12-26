@@ -38,25 +38,49 @@ final class RunControl {
     }
 
     CancellationToken combine(CancellationToken external) {
+        // A live read by the model is not a delivery decision. A peer can fail during a blocking read.
         return () -> {
             if (cancelled || failed) {
                 return true;
             }
-            // Whichever reader observes a broken host signal first must stop the entire run.
-            var hidden = TraceScope.hideForeign(id);
-            try (hidden) {
-                if (external.isCancelled()) {
-                    return true;
-                }
-            } catch (CancellationException stop) {
-                cancel();
-                return true;
-            } catch (RuntimeException failure) {
-                failSignal(failure);
-            }
-            // A peer may have stopped the run during a blocking read of the host's signal.
-            return cancelled || failed;
+            return externalCancelled(external) || cancelled || failed;
         };
+    }
+
+    /** Tool workers can consume a one-shot signal. Remember its origin before the handler unwinds. */
+    CancellationToken workerSignal(CancellationToken external) {
+        return () -> failed || observeCancellation(external) || failed;
+    }
+
+    /** Check the real host signal at delivery boundaries, even while the group is draining after a failure. */
+    boolean observeCancellation(CancellationToken external) {
+        if (!cancelled && signalFailure == null && externalCancelled(external)) {
+            synchronized (this) {
+                // A worker failure closes admission, but cannot hide a real cancellation of an in-flight action.
+                if (!closing || (failed && !status.terminal())) {
+                    cancelled = true;
+                }
+            }
+        }
+        return cancelled;
+    }
+
+    @SuppressWarnings("removal")
+    private boolean externalCancelled(CancellationToken external) {
+        var hidden = TraceScope.hideForeign(id);
+        try (hidden) {
+            return external.isCancelled();
+        } catch (CancellationException stop) {
+            cancel();
+            return true;
+        } catch (VirtualMachineError | ThreadDeath fatal) {
+            throw fatal;
+        } catch (Throwable failure) {
+            // Even a nonfatal Error can arrive between an external handler and its outcome record.
+            failSignal(failure instanceof RuntimeException ex ? ex
+                    : new RuntimeException("Cancellation signal failed", failure));
+            return false;
+        }
     }
 
     boolean cancelled() {

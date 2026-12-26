@@ -23,7 +23,7 @@ public final class AgentRuntime implements AutoCloseable {
 
     private AgentRuntime(Builder builder) {
         var tools = new ToolExecutor(builder.authorization, builder.onToolAttempt, builder.before, builder.after,
-                builder.maxParallelTools);
+                builder.maxParallelTools, builder.effectRecorder);
         engine = new RunEngine(tools, builder.diagnostics, builder.sessions);
         telemetry = builder.telemetry;
         executor = builder.executor;
@@ -103,6 +103,7 @@ public final class AgentRuntime implements AutoCloseable {
     public static final class Builder {
         private BiConsumer<RunId, RuntimeException> diagnostics = (id, failure) -> {};
         private SessionStore sessions;
+        private ToolEffectRecorder effectRecorder = (owner, effect) -> {};
         private Telemetry telemetry = Telemetry.off();
         private Executor executor = command -> Thread.ofVirtual().inheritInheritableThreadLocals(false).start(command);
         private int maxConcurrentAsyncRuns = 128;
@@ -168,6 +169,12 @@ public final class AgentRuntime implements AutoCloseable {
          */
         public Builder afterToolCall(BiFunction<ToolAccess, ToolResult.Executed, ToolResult.Executed> interceptor) {
             after.add(Objects.requireNonNull(interceptor, "after tool call"));
+            return this;
+        }
+
+        /** Persist external operation progress in the host. The run result always retains local outcomes. */
+        public Builder toolEffectRecorder(ToolEffectRecorder recorder) {
+            effectRecorder = Objects.requireNonNull(recorder, "tool effect recorder");
             return this;
         }
 

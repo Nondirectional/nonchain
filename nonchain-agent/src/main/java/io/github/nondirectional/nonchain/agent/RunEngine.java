@@ -117,6 +117,10 @@ final class RunEngine {
             if (failure != null) {
                 throw failure;
             }
+            var effectFailure = state.effects.failure();
+            if (effectFailure != null) {
+                return state.fail(run.id, effectFailure);
+            }
             cancellation.throwIfCancelled();
             switch (reason) {
                 case STOP -> {

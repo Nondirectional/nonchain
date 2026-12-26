@@ -141,6 +141,18 @@ for (var entry : source.entrySet()) {
 
 `TranscriptCodec` 的格式版本与并发版本独立。拒绝旧记录的缺失版本、未知字段和不完整工具组。URL 图片保留引用，内联图片保留媒体类型和字节。仅在 Java 字符串之间读写会漏掉孤立 UTF-16 代理项经过 UTF-8 持久化时被替换的问题。用 `StoredJson` 直接生成 UTF-8 字节，并在[格式测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/TranscriptCodecTest.java)中将 JSON 实际转成字节再读回。
 
+## 外部操作与回执
+
+按运行、步骤和组内位置拒绝重复执行。事件与 Trace 公开这些位置，直接拼接会暴露幂等标识。为受控操作独立生成随机标识，开始与终结记录、处理器和本次运行结果使用同一个值。模型的调用 ID 只在组内配对。持久记录只有开始状态时先核实外部结果，禁止推断未执行或自动重放。
+
+处理器返回后先确定取消和记录返回事实，再校验和转换正文。记录回调和格式化访问器都能撤权。[记录与撤权测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecordingTest.java)在这两处分别撤权，验证先撤权时访问器零调用，操作保留已返回，模型、Trace 和会话不含被拒绝的内容。
+
+处理器抛错导致外部结果未知时，先停止同组新操作并通知同伴，再读取宿主取消信号和写入状态。把可能阻塞的信号读取放在前面，其他同伴完成时会让排队操作启动。用[并行恢复测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecoveryTest.java)让信号读取等候同伴停止，断言第三个处理器零调用、同组结果齐全，并单测已生效的宿主取消优先于故障。
+
+同伴故障会要求工具停止，但不能单凭这个信号把运行标成取消。只检查抛错线程又会漏掉其他在途回调的真实取消。引擎在每个交付点单独核实宿主信号，包括记录回调抛错和普通工具抛出取消异常的分支。用首项 `ToolFinished` 作屏障，让另一项发出取消，再由监听器复位，验证终态仍为 `CANCELLED`。纯协作退出的对照组应保留原故障。
+
+工具读取的一次性取消信号可能在处理器退出前就已消耗。第一次读到真实取消时要记住来源，避免误判为独立依赖的取消。模型的实时读取保留原契约。[单步测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SingleStepTest.java)中的模型临时读到真，再复位并返回正常答案，运行仍应正常完成。
+
 ## 构建与消费验证
 
 ```sh

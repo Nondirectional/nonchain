@@ -19,7 +19,7 @@ interface ToolDispatcher {
 
     @FunctionalInterface
     interface Factory {
-        Prepared prepare(Run run, ToolCall call);
+        Prepared prepare(Run run, int step, int position, ToolCall call);
     }
 
     sealed interface Prepared {}
@@ -41,7 +41,7 @@ interface ToolDispatcher {
         }
 
         Snapshot(List<ToolSchema> schemas, Function<ToolCall, ToolResult> handler) {
-            this(schemas, (run, call) -> (Action) () -> handler.apply(call), 1);
+            this(schemas, (run, step, position, call) -> (Action) () -> handler.apply(call), 1);
         }
 
         List<ToolAction> execute(Run run, int step, long modelSpan, List<ToolCall> calls) {
@@ -58,7 +58,9 @@ interface ToolDispatcher {
 
         @SuppressWarnings("removal")
         ToolAction executeOne(Run run, int step, long modelSpan, int position, ToolCall call) {
-            run.observeCancellation();
+            if (!run.control.workersFailed()) {
+                run.observeCancellation();
+            }
             if (run.control.workersFailed()) {
                 return new ToolAction(call.id(), new ToolResult.Failed());
             }
@@ -67,7 +69,7 @@ interface ToolDispatcher {
             try (var span = run.recorder.tool(modelSpan, step, position)) {
                 ToolResult result;
                 try {
-                    var prepared = prepare(run, call);
+                    var prepared = prepare(run, step, position, call);
                     if (prepared instanceof Action action) {
                         started = true;
                         run.emit(new RunEvent.ToolStarted(run.id, step, position));
@@ -89,9 +91,9 @@ interface ToolDispatcher {
                         // A peer can observe a broken host signal as a cooperative stop.
                         result = new ToolResult.Failed();
                     }
-                } else {
-                    run.observeCancellation();
                 }
+                // A cooperative stop may coincide with real host cancellation. Decide before any observer.
+                run.observeCancellation();
                 span.toolResult(call, result);
                 outcome = switch (result) {
                     case ToolResult.Success ignored -> RunEvent.ToolOutcome.SUCCEEDED;
@@ -110,14 +112,14 @@ interface ToolDispatcher {
             }
         }
 
-        private Prepared prepare(Run run, ToolCall call) {
+        private Prepared prepare(Run run, int step, int position, ToolCall call) {
             if (run.control.cancelled()) {
                 return new Stop(new ToolResult.Cancelled());
             }
             if (schemas.stream().noneMatch(schema -> schema.name().equals(call.name()))) {
                 return new Stop(UNAVAILABLE);
             }
-            return factory.prepare(run, call);
+            return factory.prepare(run, step, position, call);
         }
     }
 

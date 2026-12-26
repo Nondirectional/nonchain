@@ -12,6 +12,9 @@ public @interface ToolDef {
     String name();
     String description();
 
+    /** Record the outcome of an external operation independently of the model-visible result. */
+    boolean sideEffects() default false;
+
     /** Set together with targets to restrict one required string field. */
     String targetField() default "";
 

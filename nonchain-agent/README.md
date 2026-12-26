@@ -242,7 +242,7 @@ model.assertExhausted();
 输出依次为 `已读取` 和 `TOOL_DENIED`。拦截器由宿主注册，按各自的注册顺序执行。运行时在构建时复制列表，共享的回调须支持并发。
 
 1. 通过本轮发现、目标检查、授权、参数绑定和 `onToolAttempt` 后，前置拦截器依次取得绑定后的只读参数。返回 `false` 时直接拒绝，不调用剩余拦截器或处理器。每次放行后都要重新校验取消和权限。
-2. 处理器正常返回或抛出普通异常时，后置拦截器依次收到上一步的 `ToolResult.Executed`。其中只有 `Success` 与 `Failed`。可以脱敏、提供替代结果或用 `new ToolResult.Failed("公开提示")` 保留失败状态。框架默认只给出 `TOOL_FAILED`。请确保替代文字可以交给模型。
+2. 普通工具的处理器正常返回或抛出普通异常时，后置拦截器依次收到上一步的 `ToolResult.Executed`。其中只有 `Success` 与 `Failed`。可以脱敏、提供替代结果或用 `new ToolResult.Failed("公开提示")` 保留失败状态。框架默认只给出 `TOOL_FAILED`。请确保替代文字可以交给模型。
 3. 拦截器抛出普通异常或返回空结果时，调用以固定的失败结果结束。准备回调或拦截器遇到已取消的独立任务时，只有运行本身也收到取消信号才会取消整次运行。取消或撤权会阻止继续处理和交付中间内容。已经产生的外部副作用不会回滚，框架不会自动重试该调用。
 4. 事件和 Trace 以最终结果类型为准。成功的业务文本即使碰巧是 `TOOL_DENIED`，仍然按成功处理。授权拒绝只能带公开码，不能被当作普通执行错误改写。
 
@@ -275,6 +275,37 @@ try (var app = AgentRuntime.builder().authorization(a -> a.toolName().equals("we
 - 工具进度按原位置关联。不同位置的事件可以交错。一个订阅仍按发布顺序逐条消费，补发或排队的事件不借用当前工具的追踪标识。需要在执行前做决定时，请使用授权策略或前置拦截器。
 
 参见[并行调用测试](src/test/java/io/github/nondirectional/nonchain/agent/ParallelToolsTest.java)。
+
+## 记录外部操作
+
+会改动外部状态的处理器用 `withSideEffects()` 或 `@ToolDef(sideEffects = true, ...)` 标记。授权规则不变。这个例子用内存集合模拟外部服务按幂等标识接收一次预订。调用配额只够请求第一轮，工具仍然完成，模型无法继续回答。
+
+```java
+record Reserve() {}
+var accepted = java.util.concurrent.ConcurrentHashMap.<String>newKeySet();
+var reserve = Tool.define("reserve", "预订", Reserve.class, String.class, (host, input) -> {
+    String key = host.idempotencyKey().orElseThrow();
+    return accepted.add(key) ? "已受理" : "已收到过这次预订";
+}).withSideEffects();
+var model = ScriptedChatModel.of(ModelResponse.tools(List.of(new ToolCall("a", "reserve", "{}"))));
+var spec = AgentSpec.builder().name("desk").model(model).tools(reserve).build();
+var request = RunRequest.builder().identity(new RunIdentity("team", "alice"))
+    .sessionId("home").input("预订").modelCallBudget(1).build();
+try (var runtime = AgentRuntime.builder().authorization(a -> a.toolName().equals("reserve"))
+        .toolEffectRecorder((owner, effect) -> System.out.println(effect.status())).build()) {
+    var result = runtime.run(spec, request);
+    System.out.println(result.status() + " " + accepted.size() + " " + result.effects().size());
+}
+```
+
+输出依次为 `PENDING`、`RETURNED` 和 `BUDGET_EXCEEDED 1 1`。框架为每次操作生成独立的随机幂等标识，在同一操作的各条记录中沿用。运行 ID、步骤和原始位置用于核对顺序和拒绝重复执行，不能由这些公开信息还原幂等标识。新运行或下一步会得到新标识，即使模型复用了调用 ID。相同业务意图的多次请求仍须由应用核对。幂等标识不能用于授权。
+
+- 工具获准后，先记录 `PENDING`，再检查权限与取消。此时被拒绝或取消会记为 `NOT_STARTED`。若第一次记录就抛错，处理器不会执行，运行结果保留本地的 `NOT_STARTED`。
+- 处理器正常返回即记为 `RETURNED`。业务是否成功以外部系统为准。记录回调返回后先复核权限与取消，格式化后在交付结果前再次核对。撤权后保留操作状态，只回填拒绝。返回值校验、格式化、后置拦截和会话提交不会改写这条事实。
+- 处理器抛错时记录 `UNKNOWN`，停止同组后续操作，通知进行中的同伴退出，运行按 `TOOL_OUTCOME_UNKNOWN` 报错。宿主记录失败时按 `EFFECT_RECORD_ERROR` 报错。工具读取 `context.cancellation()` 时，真实的宿主取消一经读到即对本次运行生效。同伴故障引起的停止信号只用于协作退出。尚在执行的处理器或记录回调仍能触发真实的宿主取消，即使记录回调随即抛错，运行也以取消结束，并保留各项操作的实际状态。不要通过拦截器伪造未知操作的成功回执。
+- 不配置接收方时，`RunResult.effects()` 仍按步骤和位置列出状态。需要跨进程核查时，宿主应提供支持并发的持久化 `toolEffectRecorder`，按完整会话归属及幂等标识保存每次更新，保存完成后再返回。外部服务也要支持幂等标识。只有 `PENDING` 或结果未知时，先核对外部状态。会话提交冲突和下一轮超限都不会自动重放处理器。
+
+记录只交给获准宿主。参数、调用者提供的内容和异常原文不写入操作记录，工具名称取自受信注册信息。框架不会把幂等标识写入模型请求、事件或 Trace。处理器应避免在返回值中暴露标识。参见[声明测试](src/test/java/io/github/nondirectional/nonchain/agent/SideEffectDefinitionTest.java)、[记录与撤权测试](src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecordingTest.java)和[并行恢复测试](src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecoveryTest.java)。
 
 ## 按需加载 Skill
 
@@ -374,7 +405,7 @@ System.out.println(TranscriptCodec.decode(json).equals(transcript));
 | `STEP_LIMIT_REACHED` | 仍需下一步，普通轮次和收尾轮次已经用完 |
 | `BUDGET_EXCEEDED` | 本次请求的 `modelCallBudget` 次数配额已耗尽，0 表示零发送 |
 | `CANCELLED` | 取消信号生效，后续步骤不再启动 |
-| `FAILED` | 会话读取或提交异常、准备或调用异常，或者模型因长度限制等原因未正常停止 |
+| `FAILED` | 会话读写、外部操作记录或模型调用异常，外部操作结果未知，或模型未正常停止 |
 
 普通轮次结束且仍需继续时，只在第一轮收尾前追加一次收尾提示。调用配额包括收尾轮，和上下文 Token 预算分开计算。步数和调用配额同时耗尽时返回 `STEP_LIMIT_REACHED`。
 
