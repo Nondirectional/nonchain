@@ -47,6 +47,14 @@ for (var entry : source.entrySet()) {
 - 工具参数和结构化输出共用同一套 Schema 转换。SDK 对整个 Map 的默认转换会丢掉嵌套空值，使 `{"const":null}` 变成没有约束的 `{}`。递归构造 SDK 对象和数组，将显式空值编码成 `JsonNull`，在实际请求中检查节点存在且值为空。
 - [流式工具测试](../../providers/nonchain-openai/src/test/java/io/github/nondirectional/nonchain/openai/StreamingToolCallsTest.java)同时断言交付顺序和合并结果。后续分片可以省略 ID 或名称，但所有分片都缺少参数时不能补成空串。协议不完整时不发送完成标记。
 
+## Agent 运行隔离
+
+只共享定义、运行时和支持并发的模型。身份与会话归属取自宿主，以租户、用户、Agent、会话四项共同校验。每次运行独立持有消息、步骤、用量与取消信号。用[并发隔离测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/RunIsolationTest.java)的双向屏障确认两个请求同时进入模型，分别让一个请求成功、取消或抛出异常。仅依次调用两次无法暴露共享当前用户指针的问题。
+
+自定义 `ChatModel` 可以覆盖 `prepare` 和 `capabilities`。只依赖默认实现的校验，会在模型自行准备消息时漏检。只看配置，又会忽略模型公开的更窄能力。原请求和准备结果都要按两处声明检查，并在实际调用前复核取消。准备阶段可以规范化消息，不能改写私密标记、取消信号对象、工具范围、调用配对与输出约束。
+
+例如，纯文本引用在准备时可能变成图片。原请求通过并不代表可以发送图片。用[自定义模型测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SingleStepTest.java)断言任一声明缺少图片能力时零发送、零步骤，两处都支持时发送一次。私密标记或取消信号被替换时同样零发送。检查实际分发次数，避免把发出后才报错的情形算作拦截成功。
+
 ## 构建与消费验证
 
 ```sh

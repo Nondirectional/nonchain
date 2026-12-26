@@ -1,0 +1,12 @@
+{
+  "name": "12-26-p2-01-agent-run-isolation",
+  "title": "P2-01 拆分共享定义与单次运行",
+  "status": "in_progress",
+  "created_at": "2026-12-26",
+  "completed_at": null,
+  "branch": "main",
+  "parent": null,
+  "notes": "",
+  "tier": "large",
+  "tier_base": "large"
+}
