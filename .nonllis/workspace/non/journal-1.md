@@ -265,3 +265,19 @@
 - 记录　前三次独立评审指出自定义模型可以绕过准备逻辑、公开能力与规范化后的能力校验。逐次复现、修复并全量复验。对准备前后的请求分别校验模型配置和公开能力，锁定私密标记、取消信号与工具范围。复审通过后写入 1.0 规范，再次全量复验并终审。
 - 记录　派发 worker=0，独立 reviewer=5，分别约 108、104、75、101、125 秒。
 - 待办　P2-02 统一同步与流式循环，增加模型调用计数断言与唯一终态验证。
+
+
+## Session 14: P2-02 统一同步和流式运行循环
+<!-- nonllis:session 14 -->
+
+- **Date**: 2026-12-26 · **Task**: 12-26-p2-02-run-loop · **Branch**: `main`
+- 摘要　统一 Agent 同步与流式运行循环，提供有限收尾、调用次数配额、动作配对和唯一终态，迁移 15 项行为并勾选 P2-02。
+- 提交　`1a0be4d23995f32e605873cfe23ceb127f0b0d13` feat(agent): 统一同步与流式循环和唯一终态，完成 P2-02
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 124 项通过，JDK 11/17/21 隔离根 mvn -o clean verify 各 628、628、752 项通过，均零跳过。
+- 验证　mvn -o -pl chain -Dtest='Agent*Test,Graph*Test,State*Test' test 116 项通过，RunIsolationTest 10 轮、RunLoopTest/RunTerminationTest/RunIsolationTest 组合 5 轮通过。
+- 验证　六种 GuardProbe 反例零发送，LoopStress 1200 任务共 2000 次模型分发通过，javac --release 21 -Xlint:all -Werror、jdeps、两段 README 示例、迁移清单与 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p2_02_final（终审），/root/p2_02_budget、/root/p2_02_recheck、/root/p2_02_review): 独立只读终审通过。核对 22 份文件、同步与流式统一循环、有限收尾、配额、用量、私密诊断、工具配对、唯一终态、15 项迁移与构建记录，均验收通过。
+- 记录　首审复现能力撤回后继续分发及空答后取消丢失部分正文的问题。改为每轮准备前后复核两处声明，仅成功时以空答替代旧正文。后续复现并修复零配额时模型元数据异常覆盖终态和配置异常丢失窗口的问题。每次全量复验并独立复审，沉淀规则后再次复验终审。
+- 记录　步骤保存结构化工具动作，未发现的工具只返回固定拒绝码。生产注册与授权留在 P3。模型调用次数配额独立于 P4-05 Token 窗口预算。
+- 记录　派发 worker=0，独立 reviewer=4，分别约 113、106、138、116 秒。
+- 待办　P2-03 通过 RunHandle 支持运行进度、等待、状态、转向与取消。
