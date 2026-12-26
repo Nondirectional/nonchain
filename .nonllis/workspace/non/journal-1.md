@@ -93,3 +93,25 @@
 - 验证　Central Portal deployment 6671aafa-50eb-474b-bd85-ff35f8c1c650 状态 PUBLISHED - 通过
 - 验证　repo1.maven.org chain maven-metadata.xml latest/release=0.11.2，6 个模块 pom/jar/sources/javadoc 与 chain jar.asc 均 HTTP 200 - 通过
 - 复核　independent review (acp reviewer runId del_129jef_lhlr (/tmp/acp-delegate/del_129jef_lhlr.out)): 独立只读评审结论：通过（passed）。核实范围：发布提交 defcbde 的 20 个文件（版本号、CHANGELOG、文档引用）与 v0.11.2 标签、推送及 Central 可见性。根 pom 与 6 个子模块版本均为 0.11.2，模块间依赖统一 ${project.version}；CHANGELOG 六条与 b118988 修复及已完成清单逐项对应；23 处文档版本引用同步、无旧版本残留；附注标签 v0.11.2 与远端 main 指向 defcbde；发布提交无 Java 与契约改动，diff --check 干净；JDK 11 与 21 各 564 项测试通过；Central metadata latest/release 为 0.11.2，6 个模块 pom/jar/sources/javadoc 均返回 200，asc 签名 keyid 2FEEAD2CC667CD69。
+
+
+## Session 4: 记录 Nonchain 1.0 重构方案和分阶段 TODO 清单
+<!-- nonllis:session 4 -->
+
+- **Date**: 2026-12-26 · **Task**: 12-26-nonchain-1-0-refactor-roadmap · **Branch**: `main`
+- 摘要　在 docs/overview/refactor-1.0.md 保存 Nonchain 1.0 设计和 8 阶段 41 项验收清单，从根目录 TODO.md 提供入口，保留 0.x 维护清单。
+
+| Hash | Message |
+|------|---------|
+| `503e2e81e86349e8f2ed9e43d13046081860768d` | docs: 明确长期记忆跨租户隔离的验收条件 |
+| `49c9adbc096f8c44301a8eaa371f76c1001b7dc3` | docs: 保存 Nonchain 1.0 重构路线图和分阶段 TODO 清单 |
+
+- 验证　用 dd163ff 导出的项目和最终文档在隔离副本执行 mvn -o -B -ntp clean verify，JDK 11.0.32.1、17.0.21.1、21.0.12.1 各 628 项测试全部通过，0 failures / 0 errors / 0 skipped。
+- 验证　用 Python MarkdownIt 校验两个文档的本地链接和锚点、8 个阶段、41 个连续编号、10 个示例场景和 5 组验收场景，全部通过。对比原始 TODO 文本和勾选状态无变化。
+- 验证　用 Node marked 渲染 GFM，验证 41 个复选框初始均为空，内存试勾第一项后仅该项完成。用 JDK 21 JavacTask.parse 检查 4 段目标 API 片段，语法通过。
+- 验证　git diff --cached --check 与 git diff --check dd163ff HEAD 通过，逐文件核对评审时的内容和两笔工作提交，变更限两份文档、PRD 和任务记录。
+- 复核　independent review (acp_reviewer /root/roadmap_recheck（终审），/root/roadmap_review（首轮）): 独立只读复审通过。复核路线图、根目录清单入口和任务元数据四个文件。41 项均为空框，原维护清单逐字节保留，33 个链接与锚点通过检查。跨租户同名身份的长期记忆隔离已覆盖清单、设计和验收。核对 JDK 11、17、21 的构建日志及测试报告，各 628 项通过。
+- 记录　路线图是 1.0 进度记录，每项验收后再勾选并附证据。仅记录设计，保留现有代码和规范。
+- 记录　归档预检识别根目录和 docs 跨层变更，任务由 trivial 升为 normal。采纳首轮评审建议，补充租户间复用相同标识时的记忆隔离，复验和全新独立复审均通过。
+- 记录　派发记录为 worker=0，独立只读 reviewer=2（首轮约 63 秒，复审约 57 秒）。
+- 待办　后续从 P0-01 开始，为十个目标场景整理最小依赖、调用方式和预期结果。
