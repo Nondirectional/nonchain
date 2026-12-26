@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 21
+- **Total Sessions**: 22
 - **Last Active**: 2026-12-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~399 | Active |
+| `journal-1.md` | ~416 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 22 | 2026-12-26 | P3-05 迁移 Skill 发现、按需激活与运行内注入 | `d43e02afa0f142a0de381040616508c91d24e22e` | `main` |
 | 21 | 2026-12-26 | P3-04 统一串行与并行工具调度 | `6c654deb39e58af6ca60a2b1bce474df2ba67e20` | `main` |
 | 20 | 2026-12-26 | P3-03 统一工具校验、拦截与结构化结果 | `ec8ca6c2731337d5ee1fcc834c33fb6bf6add33c` | `main` |
 | 19 | 2026-12-26 | P3-02 宿主资源与每轮工具授权 | `ea9cdda4608f69ba9e3dcc108e4e7094732dca12` | `main` |
