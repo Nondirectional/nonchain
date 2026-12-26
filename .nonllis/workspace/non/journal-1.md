@@ -297,3 +297,19 @@
 - 记录　单次运行独立持有控制状态，保留同步入口并复用同一循环。清单第 112 行已用两个顶层运行验证，父子运行待 P5 复核。
 - 记录　派发 worker=0，独立 reviewer=3，分别约 132、145、125 秒。
 - 待办　P2-04 分开正文、进度和 Trace，默认只允许元数据并验证私密边界。
+
+
+## Session 16: P2-04 分开正文、运行事件和 Trace
+<!-- nonllis:session 16 -->
+
+- **Date**: 2026-12-26 · **Task**: 12-26-p2-04-run-tracing · **Branch**: `main`
+- 摘要　完成运行事件、正文、思考与通知分流，接入按会话隔离的 TraceStore、分级录制与 JSON 往返。迁移 43 条旧行为，勾选 P2-04。
+- 提交　`bf0bb028dfdf2fe7d6a80e9a9f73f5b07c078e77` feat(agent): 分离运行事件与分级 Trace 并完成 P2-04
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 185 项通过，JDK 11/17/21 隔离根 mvn -o clean verify 各 628、628、813 项通过，零跳过。
+- 验证　旧 Agent*Test、Graph*Test、State*Test 116 项通过，12 组 64 项重跑 6 轮、ToolTraceTest 重跑 10 轮通过。同步、异步、录制各 1200 次并发运行及 2400 次越权查询拒绝验证通过。
+- 验证　javac --release 21 -Xlint:all -Werror、jdeps、BOM 外部消费与负例、4 段示例、6 项发送守卫、超长字段探针、43 项迁移和 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p2_04_resumed_final（终审），/root/p2_04_final，/root/p2_04_signal_review、/root/p2_04_events_review、/root/p2_04_cancel_review、/root/p2_04_recheck、/root/p2_04_review): 独立只读终审通过。核对 42 份文件、事件分流、录制权限、追踪隔离、终态一致性、编解码、回归与构建证据及新增规范，均验收通过。
+- 记录　默认关闭遥测，私密请求与未授权请求只允许元数据。恢复嵌套及跨线程作用域，按原始角色脱敏，限制 JSON 读写长度，策略异常或超限时保留元数据。
+- 记录　复现并修复模型与工具返回时信号复位、信号读取出错后漏记已完成结果和误执行后续动作。每轮修复后全量复验并重新独立评审，补充规范后，另行修复异步工作异常收尾时根作用域缺失，更新通知通道迁移说明，重新验证。
+- 记录　派发 worker=0，独立 reviewer=8，依次约 175、131、135、142、142、140、76、109 秒。第 7 轮随主会话中断，未沿用其结论，恢复后重新按清单核实并独立终审。
+- 待办　P2-05 线程池与客户端所有权，验证运行结束后宿主可继续复用资源。

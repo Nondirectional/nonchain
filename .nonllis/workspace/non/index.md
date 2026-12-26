@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 15
+- **Total Sessions**: 16
 - **Last Active**: 2026-12-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~299 | Active |
+| `journal-1.md` | ~315 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 16 | 2026-12-26 | P2-04 分开正文、运行事件和 Trace | `bf0bb028dfdf2fe7d6a80e9a9f73f5b07c078e77` | `main` |
 | 15 | 2026-12-26 | P2-03 通过 RunHandle 控制单次运行 | `48647a454a9d45f43a44c493b3469c1f33274320` | `main` |
 | 14 | 2026-12-26 | P2-02 统一同步和流式运行循环 | `1a0be4d23995f32e605873cfe23ceb127f0b0d13` | `main` |
 | 13 | 2026-12-26 | P2-01 拆分共享定义与单次运行 | `dc4e64f501aaf39009f8b8591f35cc4a34ac49d2` | `main` |
