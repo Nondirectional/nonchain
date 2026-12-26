@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 8
+- **Total Sessions**: 9
 - **Last Active**: 2026-12-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~184 | Active |
+| `journal-1.md` | ~201 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 9 | 2026-12-26 | P1-02 实现不可变模型协议与并发请求隔离 | `0fa949c18dbb729042dade4ba30c2d991cb87a82` | `main` |
 | 8 | 2026-12-26 | P1-01 建立 Java 21 模块、BOM 和独立模型应用 | `7af5dddb44bb6752e459e7cf6592068c2df45168` | `main` |
 | 7 | 2026-12-26 | P0-03 分类现有测试并指定 Nonchain 1.0 回归测试位置 | `56b19608daf2dc153e313f4e366ad303a5f8c236` | `main` |
 | 6 | 2026-12-26 | P0-02 确认 Nonchain 1.0 模块边界、依赖图和升级影响 | `775725532053cf2f9f895a2642d80686a3d573ea` | `main` |
