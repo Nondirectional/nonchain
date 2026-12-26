@@ -19,6 +19,11 @@ final class RunState {
     private StringBuilder inFlight;
 
     RunState(AgentSpec spec, RunRequest request, Session session) {
+        initialize(spec, request, session);
+    }
+
+    void initialize(AgentSpec spec, RunRequest request, Session session) {
+        messages.clear();
         if (!spec.instructions().isBlank()) {
             messages.add(Message.system(spec.instructions()));
         }

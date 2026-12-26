@@ -24,7 +24,7 @@ public final class AgentRuntime implements AutoCloseable {
     private AgentRuntime(Builder builder) {
         var tools = new ToolExecutor(builder.authorization, builder.onToolAttempt, builder.before, builder.after,
                 builder.maxParallelTools);
-        engine = new RunEngine(tools, builder.diagnostics);
+        engine = new RunEngine(tools, builder.diagnostics, builder.sessions);
         telemetry = builder.telemetry;
         executor = builder.executor;
         asyncSlots = new Semaphore(builder.maxConcurrentAsyncRuns);
@@ -102,6 +102,7 @@ public final class AgentRuntime implements AutoCloseable {
 
     public static final class Builder {
         private BiConsumer<RunId, RuntimeException> diagnostics = (id, failure) -> {};
+        private SessionStore sessions;
         private Telemetry telemetry = Telemetry.off();
         private Executor executor = command -> Thread.ofVirtual().inheritInheritableThreadLocals(false).start(command);
         private int maxConcurrentAsyncRuns = 128;
@@ -167,6 +168,12 @@ public final class AgentRuntime implements AutoCloseable {
          */
         public Builder afterToolCall(BiFunction<ToolAccess, ToolResult.Executed, ToolResult.Executed> interceptor) {
             after.add(Objects.requireNonNull(interceptor, "after tool call"));
+            return this;
+        }
+
+        /** Borrow a host-owned store for the authenticated session. The default has no shared history. */
+        public Builder sessionStore(SessionStore value) {
+            sessions = Objects.requireNonNull(value, "session store");
             return this;
         }
 

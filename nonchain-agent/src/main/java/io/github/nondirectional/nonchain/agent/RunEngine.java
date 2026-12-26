@@ -8,6 +8,7 @@ import java.util.function.BiConsumer;
 /** One driver for blocking and streaming models. Only the outermost call publishes a terminal event. */
 final class RunEngine {
     private final StepExecutor executor;
+    private final SessionStore sessions;
     private final BiConsumer<RunId, RuntimeException> diagnostics;
 
     RunEngine() {
@@ -15,6 +16,11 @@ final class RunEngine {
     }
 
     RunEngine(ToolDispatcher tools, BiConsumer<RunId, RuntimeException> diagnostics) {
+        this(tools, diagnostics, null);
+    }
+
+    RunEngine(ToolDispatcher tools, BiConsumer<RunId, RuntimeException> diagnostics, SessionStore sessions) {
+        this.sessions = sessions;
         executor = new StepExecutor(tools);
         this.diagnostics = diagnostics;
     }
@@ -43,6 +49,7 @@ final class RunEngine {
         }
     }
 
+    @SuppressWarnings("removal")
     private RunResult advance(Run run) {
         var state = run.state;
         var cancellation = run.cancellation;
@@ -54,6 +61,19 @@ final class RunEngine {
         } catch (RuntimeException failure) {
             if (run.request.modelCallBudget() != 0) {
                 throw failure;
+            }
+        }
+        if (sessions != null && run.request.modelCallBudget() > 0) {
+            cancellation.throwIfCancelled();
+            try {
+                run.load(sessions);
+            } catch (VirtualMachineError | ThreadDeath fatal) {
+                throw fatal;
+            } catch (Throwable failure) {
+                // A store can have its own cancelled dependency. Only the run's signal stops this run.
+                cancellation.throwIfCancelled();
+                diagnose(run, failure);
+                return state.fail(run.id, RunFailure.SESSION_LOAD_ERROR);
             }
         }
         while (true) {
@@ -107,9 +127,11 @@ final class RunEngine {
         }
     }
 
-    private void diagnose(Run run, RuntimeException failure) {
+    private void diagnose(Run run, Throwable failure) {
         if (!run.request.privateContext()) {
-            Observers.deliver(() -> diagnostics.accept(run.id, failure));
+            var detail = failure instanceof RuntimeException exception ? exception
+                    : new RuntimeException("Session store failed", failure);
+            Observers.deliver(() -> diagnostics.accept(run.id, detail));
         }
     }
 }

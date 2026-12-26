@@ -305,11 +305,36 @@ try (var app = AgentRuntime.builder().authorization(a -> a.toolName().equals("br
 
 参见[定义校验](src/test/java/io/github/nondirectional/nonchain/agent/SkillDefinitionTest.java)、[发现与命名](src/test/java/io/github/nondirectional/nonchain/agent/SkillDiscoveryTest.java)、[混合调用与指令顺序](src/test/java/io/github/nondirectional/nonchain/agent/SkillActivationTest.java)和[撤权与隐私](src/test/java/io/github/nondirectional/nonchain/agent/SkillAuthorizationTest.java)。
 
+## 按会话加载历史
+
+宿主在认证后提供租户、用户、Agent 和会话名。四项中任一项不同就使用独立历史。下面的例子先为一位用户填入一轮对话，两个用户随后共享同一个 Agent 和外部会话名。
+
+```java
+var store = new InMemorySessionStore();
+var model = ScriptedChatModel.of(ModelResponse.text("西湖"), ModelResponse.text("请告诉我目的地"));
+var spec = AgentSpec.builder().name("guide").model(model).build();
+var alice = new RunIdentity("team", "alice");
+var bob = new RunIdentity("team", "bob");
+var home = new SessionKey(alice, "guide", "home");
+store.append(home, 0, List.of(Message.user("去杭州"), Message.assistant("好")));
+try (var runtime = AgentRuntime.builder().sessionStore(store).build()) {
+    for (var user : List.of(alice, bob)) {
+        var input = RunRequest.builder().identity(user).sessionId("home").input("推荐一个景点").build();
+        var result = runtime.run(spec, input);
+        System.out.println(result.status() + " " + model.calls().getLast().request().messages().size());
+    }
+}
+```
+
+两次输出分别为 `COMPLETED 3` 和 `COMPLETED 1`。未配置存储时运行从空历史开始。配置后，每次运行在第一步前只读一次，完整的历史放在 Agent 指令和当前输入之间。返回值为空、归属不符或读取异常会在发送前以 `SESSION_LOAD_ERROR` 结束。排队期间已取消或调用额度为零时不读取。
+
+宿主可以用 `store.load(key)` 获取不可变快照，按快照版本追加完整的消息组。系统指令、缺少结果或乱序的工具组会被拒绝。内存实现的 `store.clear(key, version)` 清空该会话并递增版本。即使内容为空也会保留键和版本，旧版本追加将抛出 `SessionConflictException`。运行时关闭不会清空宿主存储。内存存储适合本地试验，宿主自行管理容量和生命周期。见[会话隔离测试](src/test/java/io/github/nondirectional/nonchain/agent/SessionScopeTest.java)和[快照与清理测试](src/test/java/io/github/nondirectional/nonchain/agent/InMemorySessionStoreTest.java)。
+
 ## 运行时的边界
 
 - `AgentSpec.name` 是稳定的 Agent 标识。同一个租户、用户和会话下，需要分开保存历史的 Agent 应使用不同名称。默认普通步数 10，收尾额度 3，设为 0 可禁用收尾。
 - 每次调用提供独立 `RunRequest`。租户和用户来自宿主的认证结果，会话名由宿主校验。用户输入只接受用户角色，图片可用 `input(Message.user(...))` 传入。不得从模型消息推导身份或覆盖指令。
-- `SessionKey` 按租户、用户、Agent、会话名逐项比较。`Session` 是带版本的只读快照。当前入口使用空快照，不跨调用保存历史。
+- `SessionKey` 按租户、用户、Agent、会话名逐项比较。`Session` 是带版本的只读快照。当前阶段由宿主显式追加历史，运行时只负责加载。
 - 每个 `Run` 拥有独立的运行 ID 和步骤进度。可在请求上设置 `privateContext(true)` 与 `cancellation(token)`。宿主共享的模型和外部取消信号仍由宿主管理。
 - 发送前会按模型配置和公开能力分别检查原请求与准备后的请求。例如，模型将文本引用转换为图片时，两处都要声明支持图片。自定义模型的 `prepare` 可以调整消息，但必须保留私密标记、原取消信号对象、工具范围、调用记录和输出约束，否则运行在发送前结束。
 - 先检查 `result.status()`。失败时 `failure()` 只给出公开分类。缺少用量、调用中断或合计溢出时 `usage()` 为空。`output()` 和 `steps()` 含原始内容，只能交给有权查看该次运行的人。宿主可用 `AgentRuntime.builder().diagnostics(...)` 接收运行 ID 和原始异常。异常可能含敏感内容，私密运行禁用此通道。
@@ -322,7 +347,7 @@ try (var app = AgentRuntime.builder().authorization(a -> a.toolName().equals("br
 | `STEP_LIMIT_REACHED` | 仍需下一步，普通轮次和收尾轮次已经用完 |
 | `BUDGET_EXCEEDED` | 本次请求的 `modelCallBudget` 次数配额已耗尽，0 表示零发送 |
 | `CANCELLED` | 取消信号生效，后续步骤不再启动 |
-| `FAILED` | 准备或调用异常，或者模型因长度限制等原因未正常停止 |
+| `FAILED` | 会话加载、准备或调用异常，或者模型因长度限制等原因未正常停止 |
 
 普通轮次结束且仍需继续时，只在第一轮收尾前追加一次收尾提示。调用配额包括收尾轮，和上下文 Token 预算分开计算。步数和调用配额同时耗尽时返回 `STEP_LIMIT_REACHED`。
 

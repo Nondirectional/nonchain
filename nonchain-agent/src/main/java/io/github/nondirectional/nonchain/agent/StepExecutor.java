@@ -111,17 +111,7 @@ final class StepExecutor {
 
     private static List<Message> actions(ModelRequest request) {
         var messages = request.messages();
-        for (int i = 0; i < messages.size(); i++) {
-            var message = messages.get(i);
-            if (message.role() == Message.Role.TOOL) {
-                throw new IllegalArgumentException("Unexpected tool result");
-            }
-            for (var call : message.toolCalls()) {
-                if (++i >= messages.size() || !call.id().equals(messages.get(i).toolCallId())) {
-                    throw new IllegalArgumentException("Missing or out-of-order tool result");
-                }
-            }
-        }
+        Transcript.checkToolGroups(messages);
         return messages.stream().filter(m -> m.role() == Message.Role.TOOL || !m.toolCalls().isEmpty()).toList();
     }
 }

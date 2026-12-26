@@ -125,6 +125,14 @@ for (var entry : source.entrySet()) {
 
 默认系统角色的 Skill 位于工具回执之后，即使它是唯一的系统消息，也要在准备前后核对配置及模型声明的多系统消息能力。起始能力不足时使用带框架来源标识的用户消息。若准备中撤回该能力，停止发送过期副本。用[激活测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SkillActivationTest.java)覆盖没有 Agent 系统指令的情况，避免仅按系统消息数量判断。
 
+## 会话加载与归属
+
+在运行获准、监听器绑定并检查取消和调用额度后，按 `SessionKey` 加载一次。键的四项值都相等才能使用快照里的版本和交互。直接替换为存储返回的整个快照会让工具拿到上次请求的身份对象。授权、处理器和 Trace 始终使用本次宿主提供的身份。用[会话测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SessionScopeTest.java)预填同值但不同实例的身份，分别检查发现、执行授权和处理器收到的对象。
+
+存储返回错误归属、空值或抛出非致命异常时，模型零发送，运行以 `SESSION_LOAD_ERROR` 报告失败。只捕获 `RuntimeException` 会使 `IOError` 绕过同步终态。加载完成后先检查取消，私密请求禁用原始诊断，虚拟机错误和线程终止仍向外传播。
+
+按键清空也要递增版本。如果删除最后一条消息后将版本重置为零，清空前持有零版本的写入者便可以恢复旧内容。用[内存存储测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/InMemorySessionStoreTest.java)同时检查清空空会话、清空非空会话、读取旧快照，以及拒绝旧版本追加。
+
 ## 构建与消费验证
 
 ```sh

@@ -4,15 +4,17 @@
 
 | 来源模块 | 测试类 | 保留行为 | 主动变更 | 淘汰旧入口 | 方法总数 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `chain` | 52 | 330 | 153 | 10 | 493 |
+| `chain` | 52 | 328 | 155 | 10 | 493 |
 | `chain-document` | 18 | 99 | 2 | 0 | 101 |
 | `chain-mysql` | 2 | 12 | 5 | 0 | 17 |
 | `chain-postgres` | 2 | 12 | 5 | 0 | 17 |
-| **合计** | **74** | **453** | **165** | **10** | **628** |
+| **合计** | **74** | **451** | **167** | **10** | **628** |
 
 P3-01 将 `ToolRegistryTest.annotationListGeneratesArrayItemsNumber` 归为主动变更。旧版为 `List<Integer>` 生成的 `number` 允许小数，1.0 改用 `integer`，与实际绑定一致。`List<Double>` 的元素类型仍为 `number`。
 
 P3-05 将 `AgentSkillTest.skillActivated_eventFired` 和 `ToolAuthorizationTest.skillDenialInjectsNothingAndEmitsOnlyToolDenied` 归为主动变更。激活事件通过步骤和位置关联原调用，不再向进度订阅者公开 Skill 名称及正文长度。拒绝回执只发送固定公开码，去掉旧前缀和文字提示。宿主注册时的命名冲突仍抛出 `IllegalStateException` 并指出冲突名称。
+
+P4-01 将 `InMemoryChatMemoryStoreTest.testReturnedMessagesAreCopies` 和 `MessageWindowChatMemoryTest.testMessagesReturnedIsCopy` 归为主动变更。1.0 返回不可变快照。需要编辑时先复制列表，修改副本不会改变存储。
 
 `chain-example` 和 `chain-elasticsearch` 在这个基线没有执行的测试方法。`AdvancedFakeLlm`、`FakeRunLlm` 和 `TestText` 属于测试辅助代码，其中可复用的模型脚本由 P1-03 的 Testkit 承接。
 

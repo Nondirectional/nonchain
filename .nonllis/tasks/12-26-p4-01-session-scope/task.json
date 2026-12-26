@@ -1,0 +1,12 @@
+{
+  "name": "12-26-p4-01-session-scope",
+  "title": "P4-01 按会话完整归属加载与隔离历史",
+  "status": "in_progress",
+  "created_at": "2026-12-26",
+  "completed_at": null,
+  "branch": "main",
+  "parent": null,
+  "notes": "",
+  "tier": "large",
+  "tier_base": "large"
+}

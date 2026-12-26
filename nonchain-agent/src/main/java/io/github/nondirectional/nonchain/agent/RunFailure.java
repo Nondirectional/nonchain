@@ -4,5 +4,6 @@ package io.github.nondirectional.nonchain.agent;
 public enum RunFailure {
     MODEL_ERROR,
     WORKER_ERROR,
+    SESSION_LOAD_ERROR,
     INCOMPLETE_RESPONSE
 }
