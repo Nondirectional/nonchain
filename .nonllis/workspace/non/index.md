@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 23
+- **Total Sessions**: 24
 - **Last Active**: 2026-12-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~432 | Active |
+| `journal-1.md` | ~449 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 24 | 2026-12-26 | P4-02 以版本保护批量提交会话并验证持久化格式 | `8b374bb8a2ebb5b6f3a59a28551a0718954ca785` | `main` |
 | 23 | 2026-12-26 | P4-01 按会话完整归属加载与隔离历史 | `2ec5dcd2ff029d1e6cffc548d2962d5e83b3428a` | `main` |
 | 22 | 2026-12-26 | P3-05 迁移 Skill 发现、按需激活与运行内注入 | `d43e02afa0f142a0de381040616508c91d24e22e` | `main` |
 | 21 | 2026-12-26 | P3-04 统一串行与并行工具调度 | `6c654deb39e58af6ca60a2b1bce474df2ba67e20` | `main` |
