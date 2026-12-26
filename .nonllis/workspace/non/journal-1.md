@@ -233,3 +233,20 @@
 - 记录　前三次评审查出 SDK 调试日志、工具参数与类型、嵌套空值、截断向量、503 重发与跨地址重定向。主会话逐一复现并修复，每轮完成全量复验与独立复审。补充逐字段增量断言和规范后通过独立终审。
 - 记录　派发 worker=0，独立 reviewer=5，各约 138、149、199、136、134 秒。
 - 待办　P1-05 从 Java 记录生成 Schema，区分响应解析和字段校验。
+
+
+## Session 12: P1-05 从 Java 记录生成 Schema 并校验模型输出
+<!-- nonllis:session 12 -->
+
+- **Date**: 2026-12-26 · **Task**: 12-26-p1-05-structured-output · **Branch**: `main`
+- 摘要　从 Java 记录生成严格 Schema，校验结构化输出并区分能力、JSON 解析与字段异常，勾选 P1-05。
+- 提交　`181ad64f5f77ef59c3f907517ad07d604f825f4e` feat(model): 从记录生成 Schema 并校验结构化输出，完成 P1-05
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 85 项通过。JDK 11、17、21 隔离根 mvn -o clean verify 各 628、628、713 项全部通过。
+- 验证　StructuredOutputTest 在隔离目录运行 10 轮通过，MatrixProbe 复现与修复后验证通过。
+- 验证　场景 03 和模型 README 两个示例原样编译执行、HTTP/SSE 回环、BOM 外部消费正反例和独立 JVM 三次运行通过。
+- 验证　javac --release 21 -Xlint:all -Werror、jdeps 及 --api-only、51 个文档链接和 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p1_05_final（终审），/root/p1_05_recheck、/root/p1_05_review): 独立只读终审通过。清单 23 份文件、记录与泛型数组推导、语法及字段分支、请求隔离、能力、并发、示例、依赖、规范和三套根构建均验收通过。
+- 记录　仅引入 Jackson Core，使用同一组记录组件生成 Schema 和绑定值。先读完 JSON，字段诊断仅使用声明路径。
+- 记录　首轮查出 GenericArrayType 组合缺口，回环以外的 MatrixProbe 重现后修复，并扩展到多层泛型与数组，复测及独立复审通过。规范更新后再次全量验证与终审。
+- 记录　派发 worker=0，独立 reviewer=3，分别约 89、82 和 99 秒。
+- 待办　P2-01 拆分共享 Agent 定义、运行时、会话、运行和步骤，验证并发隔离。
