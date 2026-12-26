@@ -15,6 +15,23 @@ applies-to:
 
 `core` 只依赖 JDK，厂商 SDK 留在适配器。上层测试可用 `test` 范围依赖 `nonchain-testkit`。例如 Agent 的测试可以使用脚本化模型，模型层自己的测试要用本地实现，因为 `testkit → model` 已存在，反向测试依赖也会造成构建环。
 
+## 模型调用
+
+内置模型继承 `AbstractChatModel`。共享的 `ModelConfig` 只保存默认值，`prepare` 合并本次选项并校验规范化后的系统消息和工具配对。显式温度 `0.0` 不能被当作缺省值。能力不满足时停止分发，提供方还要在请求编码完、实际发送前检查取消。未上报的用量保留 `Optional.empty()`。
+
+嵌套 Schema 和消息都要复制到自有容器。只读视图无法防止通过其他引用改写底层数据。特别是调用方提供的 Map 可以保存 `forEach` 收到的写入回调，稍后修改本次已经绑定的参数。
+
+```java
+// 反例。调用方可以保留写入 snapshot 的回调。
+source.forEach((key, value) -> snapshot.put(key, freeze(value)));
+// 在本地读取条目，递归复制值，最后只暴露不可修改的视图。
+for (var entry : source.entrySet()) {
+    snapshot.put(entry.getKey(), freeze(entry.getValue()));
+}
+```
+
+回归时用[同步与流式并发测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/RequestIsolationTest.java)检查参数隔离，用[消息测试](../../nonchain-model/src/test/java/io/github/nondirectional/nonchain/model/MessageTest.java)验证原容器和访问器都无法改写快照。工具增量按返回字段核对序号、ID、名称和参数，避免只比较复用的分片对象。
+
 ## 构建与消费验证
 
 ```sh
