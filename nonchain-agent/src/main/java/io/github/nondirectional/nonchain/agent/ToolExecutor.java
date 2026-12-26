@@ -31,8 +31,14 @@ final class ToolExecutor implements ToolDispatcher {
     @Override
     public Snapshot discover(Run run) {
         var discovery = ToolDiscovery.collect(run, policy);
-        return new Snapshot(discovery.schemas(), (owner, call) -> owner == run
-                ? prepare(run, call, discovery.entries().get(call.name())) : new Stop(UNAVAILABLE), parallelism);
+        return new Snapshot(discovery.schemas(), (owner, call) -> {
+            if (owner != run) {
+                return new Stop(UNAVAILABLE);
+            }
+            var skill = discovery.skills().get(call.name());
+            return skill == null ? prepare(run, call, discovery.entries().get(call.name()))
+                    : run.skills.activate(run, call, skill, policy);
+        }, parallelism);
     }
 
     private Prepared prepare(Run run, ToolCall call, ToolDiscovery.Entry entry) {
@@ -133,11 +139,6 @@ final class ToolExecutor implements ToolDispatcher {
     }
 
     private ToolResult check(Run run, ToolAccess access) {
-        var stopped = ToolDispatcher.stopped(run);
-        if (stopped != null) {
-            return stopped;
-        }
-        var denied = ToolDiscovery.check(policy, access);
-        return denied != null ? denied : ToolDispatcher.stopped(run);
+        return ToolDiscovery.checkCurrent(run, policy, access);
     }
 }

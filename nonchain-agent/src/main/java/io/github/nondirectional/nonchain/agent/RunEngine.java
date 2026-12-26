@@ -73,6 +73,7 @@ final class RunEngine {
             cancellation.throwIfCancelled();
             var step = executor.execute(run);
             state.record(step);
+            run.skills.complete(run, step);
             var reason = step.response().stopReason();
             boolean stopped;
             try {

@@ -7,6 +7,7 @@ import io.github.nondirectional.nonchain.model.ModelDelta;
 /** Execution-local scope. Never installed in a thread local or retained by a shared definition. */
 final class Run {
     final RunControl control = new RunControl();
+    final RunSkills skills = new RunSkills();
     final RunId id = control.id;
     final AgentSpec spec;
     final RunRequest request;

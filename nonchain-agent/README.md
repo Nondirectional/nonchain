@@ -276,6 +276,35 @@ try (var app = AgentRuntime.builder().authorization(a -> a.toolName().equals("we
 
 参见[并行调用测试](src/test/java/io/github/nondirectional/nonchain/agent/ParallelToolsTest.java)。
 
+## 按需加载 Skill
+
+Skill 由宿主提供可信指令。注册时指定名称、模型可见的说明和正文来源。下面的例子中，第一轮请求只带说明和无参数 Schema，模型选择简报后才读取一次正文。
+
+```java
+var brief = Skill.of("brief", "生成出行简报", () -> "先给建议，再列天气和路况。");
+var model = ScriptedChatModel.of(
+    ModelResponse.tools(List.of(new ToolCall("d", "brief", "{}"))),
+    ModelResponse.text("建议乘地铁。天气晴，路面拥堵。"));
+var assistant = AgentSpec.builder().name("travel").model(model).skills(brief).build();
+var input = RunRequest.builder().identity(new RunIdentity("org", "alice"))
+    .sessionId("trip").input("给我一份出行简报").build();
+try (var app = AgentRuntime.builder().authorization(a -> a.toolName().equals("brief")
+        && a.context().identity().userId().equals("alice")).build()) {
+    var result = app.run(assistant, input);
+    System.out.println(result.output());
+    model.assertExhausted();
+}
+```
+
+输出为 `建议乘地铁。天气晴，路面拥堵。`。固定正文可以直接传字符串。`skills(...)` 替换整个目录，也可以传入 `SkillCatalog.of(...)`。目录保留顺序，拒绝重复名称、普通工具名、委派目标名和三个保留名 `delegate_to_subagent`、`get_subagent_result`、`steer_subagent`。共享的内容供应者必须支持并发读取，正文应来自可信来源。
+
+- 每轮先决定可见性。执行时检查空参数、当前发现权限和本次调用权限。未发现或加载前已被拒绝的调用只返回相应公开码，正文读取次数为零。若在加载期间撤权，读取可能已经发生。框架会在供应者返回时复核权限与取消状态，丢弃不再获准的正文。空正文或普通加载异常得到 `ToolResult.Failed`。Skill 跳过普通工具的准备回调和前后置拦截器。
+- 每个成功调用都在原 ID 上确认已加载，正文不进入回执。并行调用全部结束后，框架按原位置发布 `SkillActivated`，事件只含运行 ID、步骤号和位置。同一订阅按发布顺序串行交付，回调线程可以变化。
+- 指令只加入当前运行的模型请求，位于整组工具结果之后、后续转向或收尾指令之前。默认用系统角色，配置和模型声明都须支持多条系统消息。任一处不支持时用带 `[Framework System Instruction]` 边界的用户消息。显式调用 `brief.asUserMessage()` 则使用 `[Skill: brief]` 边界。
+- 后续每轮在组装和发送前继续核对发现权限和原调用权限，失去权限的指令会被移除。若模型准备请求时撤权，或撤回本次注入依赖的多系统消息能力，框架会停止分发该副本。自动注入的正文不会作为用户或系统消息交给录制策略。模型仍可能在生成的回答中引用它，宿主应为回答选择适当的展示和录制策略。
+
+参见[定义校验](src/test/java/io/github/nondirectional/nonchain/agent/SkillDefinitionTest.java)、[发现与命名](src/test/java/io/github/nondirectional/nonchain/agent/SkillDiscoveryTest.java)、[混合调用与指令顺序](src/test/java/io/github/nondirectional/nonchain/agent/SkillActivationTest.java)和[撤权与隐私](src/test/java/io/github/nondirectional/nonchain/agent/SkillAuthorizationTest.java)。
+
 ## 运行时的边界
 
 - `AgentSpec.name` 是稳定的 Agent 标识。同一个租户、用户和会话下，需要分开保存历史的 Agent 应使用不同名称。默认普通步数 10，收尾额度 3，设为 0 可禁用收尾。

@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Visible descriptions and execution allow-list are built together for one step. */
-record ToolDiscovery(List<ToolSchema> schemas, Map<String, Entry> entries) {
+record ToolDiscovery(List<ToolSchema> schemas, Map<String, Entry> entries, Map<String, Skill> skills) {
     record Entry(Tool<?, ?> tool, List<String> targets) {
         Entry {
             targets = List.copyOf(targets);
@@ -23,6 +23,7 @@ record ToolDiscovery(List<ToolSchema> schemas, Map<String, Entry> entries) {
     ToolDiscovery {
         schemas = List.copyOf(schemas);
         entries = Map.copyOf(entries);
+        skills = Map.copyOf(skills);
     }
 
     static ToolDiscovery collect(Run run, ToolAuthorization policy) {
@@ -48,12 +49,31 @@ record ToolDiscovery(List<ToolSchema> schemas, Map<String, Entry> entries) {
                 }
             }
         }
-        return new ToolDiscovery(visible, entries);
+        var skills = new LinkedHashMap<String, Skill>();
+        var definitions = run.spec.skills();
+        for (var name : definitions.names()) {
+            if (allowed(context, policy, name, null)) {
+                var skill = definitions.get(name);
+                visible.add(skill.schema());
+                skills.put(name, skill);
+            }
+        }
+        return new ToolDiscovery(visible, entries, skills);
     }
 
     private static boolean allowed(ToolContext context, ToolAuthorization policy, String name, String target) {
         context.cancellation().throwIfCancelled();
         return check(policy, new ToolAccess(context, name, target, null, Map.of())) == null;
+    }
+
+    /** Check the current run on both sides of a host policy callback. */
+    static ToolResult checkCurrent(Run run, ToolAuthorization policy, ToolAccess access) {
+        var stopped = ToolDispatcher.stopped(run);
+        if (stopped != null) {
+            return stopped;
+        }
+        var denied = check(policy, access);
+        return denied != null ? denied : ToolDispatcher.stopped(run);
     }
 
     /** The only representation of a host denial that can cross into events, messages and traces. */

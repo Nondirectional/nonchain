@@ -10,6 +10,7 @@ public final class AgentSpec {
     private final String instructions;
     private final ChatModel model;
     private final ToolCatalog tools;
+    private final SkillCatalog skills;
     private final int maxSteps;
     private final int graceTurns;
 
@@ -18,6 +19,8 @@ public final class AgentSpec {
         instructions = Objects.requireNonNull(builder.instructions, "instructions");
         model = Objects.requireNonNull(builder.model, "model");
         tools = builder.tools;
+        skills = builder.skills;
+        skills.validateAgainst(tools);
         maxSteps = builder.maxSteps;
         graceTurns = builder.graceTurns;
         if (maxSteps <= 0 || graceTurns < 0 || (long) maxSteps + graceTurns > Integer.MAX_VALUE) {
@@ -46,6 +49,10 @@ public final class AgentSpec {
         return tools;
     }
 
+    public SkillCatalog skills() {
+        return skills;
+    }
+
     public int maxSteps() {
         return maxSteps;
     }
@@ -59,6 +66,7 @@ public final class AgentSpec {
         private String instructions = "";
         private ChatModel model;
         private ToolCatalog tools = ToolCatalog.of();
+        private SkillCatalog skills = SkillCatalog.of();
         private int maxSteps = 10;
         private int graceTurns = 3;
 
@@ -86,6 +94,16 @@ public final class AgentSpec {
 
         public Builder tools(ToolCatalog value) {
             tools = Objects.requireNonNull(value, "tools");
+            return this;
+        }
+
+        /** Replace all skills. The runtime authorizes discovery and activation independently. */
+        public Builder skills(Skill... value) {
+            return skills(SkillCatalog.of(value));
+        }
+
+        public Builder skills(SkillCatalog value) {
+            skills = Objects.requireNonNull(value, "skills");
             return this;
         }
 

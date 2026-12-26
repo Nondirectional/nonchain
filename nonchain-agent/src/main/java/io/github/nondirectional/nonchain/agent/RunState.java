@@ -34,6 +34,10 @@ final class RunState {
         return steps.size();
     }
 
+    int messageCount() {
+        return messages.size();
+    }
+
     List<Message> messages() {
         return List.copyOf(messages);
     }

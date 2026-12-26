@@ -31,7 +31,8 @@ final class StepExecutor {
         try (span) {
             run.emit(new RunEvent.ModelStarted(run.id, number));
             try {
-                var prepared = prepare(model, run.state, request, streaming);
+                var prepared = prepare(model, run, request, streaming);
+                run.skills.checkBeforeSend(run);
                 prepared.throwIfCancelled();
                 run.state.beginCall();
                 response = Objects.requireNonNull(streaming ? model.stream(prepared, run::delta)
@@ -55,9 +56,12 @@ final class StepExecutor {
     }
 
     /** Both the initial request and the adapter's normalized input must fit the advertised capabilities. */
-    private static ModelRequest prepare(ChatModel model, RunState state, ModelRequest request, boolean streaming) {
-        request.throwIfCancelled();
-        var before = Limits.read(model, state);
+    private static ModelRequest prepare(ChatModel model, Run run, ModelRequest original, boolean streaming) {
+        original.throwIfCancelled();
+        var before = Limits.read(model, run.state);
+        var feature = ModelCapabilities.Feature.MULTIPLE_SYSTEM_MESSAGES;
+        boolean multiple = before.config.capabilities().supports(feature) && before.published.supports(feature);
+        var request = run.skills.inject(run, original, multiple);
         var resolved = before.resolve(request, streaming);
         resolved.throwIfCancelled();
         var prepared = model.prepare(resolved);
@@ -70,12 +74,14 @@ final class StepExecutor {
             throw new IllegalStateException("Model preparation changed the request scope");
         }
         // Custom implementations can narrow either declaration between calls or while preparing input.
-        var after = Limits.read(model, state);
+        var after = Limits.read(model, run.state);
         if (!after.equals(before)) {
             after.resolve(request, streaming);
         }
-        if (prepared.messages().stream().filter(m -> m.role() == Message.Role.SYSTEM).limit(2).count() == 2) {
-            after.require(ModelCapabilities.Feature.MULTIPLE_SYSTEM_MESSAGES);
+        // A single Skill after a tool group also requires support for non-leading system messages.
+        if ((multiple && run.skills.hasSystemInstruction())
+                || prepared.messages().stream().filter(m -> m.role() == Message.Role.SYSTEM).limit(2).count() == 2) {
+            after.require(feature);
         }
         return after.resolve(prepared, streaming);
     }

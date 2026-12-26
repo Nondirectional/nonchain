@@ -62,6 +62,13 @@ public sealed interface RunEvent {
         }
     }
 
+    /** A trusted instruction was loaded at this call position. No body, name or model-supplied ID. */
+    record SkillActivated(RunId runId, int number, int position) implements RunEvent {
+        public SkillActivated {
+            checkAction(runId, number, position);
+        }
+    }
+
     enum ToolOutcome {
         SUCCEEDED, DENIED, FAILED, CANCELLED
     }

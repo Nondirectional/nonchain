@@ -34,7 +34,7 @@
 - [x] **P3-02** 接入宿主身份与资源，按轮生成工具快照，验证未发现的工具、伪造目标和已撤权调用均无法执行。 [按轮发现和撤权测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolAuthorizationTest.java)
 - [x] **P3-03** 统一校验、拦截、调度和结构化结果，验证拒绝不会被拦截器改写，业务文本不会被误判为拒绝。 [工具拦截与结果测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolInterceptorsTest.java)
 - [x] **P3-04** 复用同一执行逻辑处理串行和并行调用，验证乱序完成后仍按原调用顺序配对回填。 [并行调度与原序回填测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ParallelToolsTest.java)
-- [ ] **P3-05** 迁移 Skill 发现与注入，验证拒绝时不读取正文，允许时只向本次运行注入授权内容。
+- [x] **P3-05** 迁移 Skill 发现与注入，验证拒绝时不读取正文，允许时只向本次运行注入授权内容。 [Skill 激活和整组注入测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SkillActivationTest.java)
 
 ### P4 · 会话、上下文与记忆
 

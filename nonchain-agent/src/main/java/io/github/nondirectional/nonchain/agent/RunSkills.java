@@ -1,0 +1,123 @@
+package io.github.nondirectional.nonchain.agent;
+
+import io.github.nondirectional.nonchain.model.Message;
+import io.github.nondirectional.nonchain.model.ModelRequest;
+import io.github.nondirectional.nonchain.model.ToolCall;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Workers load instructions. Only the run driver places them in the model's working copy. */
+final class RunSkills {
+    private final Map<String, Loaded> pending = new ConcurrentHashMap<>();
+    private final List<Insertion> active = new ArrayList<>();
+
+    ToolDispatcher.Stop activate(Run run, ToolCall call, Skill skill, ToolAuthorization policy) {
+        Skill.validateArguments(call.arguments());
+        var context = new ToolContext(run);
+        var permission = new Permission(policy, new ToolAccess(context, skill.name(), null, null, Map.of()),
+                new ToolAccess(context, skill.name(), null, call.id(), Map.of()));
+        var stopped = permission.check(run);
+        if (stopped != null) {
+            return new ToolDispatcher.Stop(stopped);
+        }
+        String body;
+        try {
+            body = skill.load();
+        } catch (CancellationException cancelled) {
+            // Cancellation of a loader's dependency alone does not stop unrelated actions.
+            return new ToolDispatcher.Stop(run.observeCancellation() ? new ToolResult.Cancelled() : new ToolResult.Failed());
+        }
+        stopped = permission.check(run);
+        if (stopped != null) {
+            return new ToolDispatcher.Stop(stopped);
+        }
+        pending.put(call.id(), new Loaded(skill, body, permission));
+        return new ToolDispatcher.Stop(new ToolResult.Success("Skill " + skill.name() + " 已加载"));
+    }
+
+    /** The response guarantees unique IDs within this group, but later groups may reuse them. */
+    void complete(Run run, Step step) {
+        if (pending.isEmpty()) {
+            return;
+        }
+        int boundary = run.state.messageCount();
+        for (int i = 0; i < step.toolResults().size(); i++) {
+            var action = step.toolResults().get(i);
+            var loaded = pending.remove(action.callId());
+            if (loaded != null && action.result() instanceof ToolResult.Success) {
+                active.add(new Insertion(boundary, loaded));
+                run.emit(new RunEvent.SkillActivated(run.id, step.number(), i + 1));
+            }
+        }
+    }
+
+    ModelRequest inject(Run run, ModelRequest original, boolean multipleSystemMessages) {
+        active.removeIf(entry -> !entry.loaded.visible(original) || entry.loaded.permission.check(run) != null);
+        if (active.isEmpty()) {
+            return original;
+        }
+        var base = original.messages();
+        var messages = new ArrayList<Message>(base.size() + active.size());
+        int offset = 0;
+        for (var entry : active) {
+            messages.addAll(base.subList(offset, entry.boundary));
+            messages.add(entry.loaded.instruction(multipleSystemMessages));
+            offset = entry.boundary;
+        }
+        messages.addAll(base.subList(offset, base.size()));
+        return original.toBuilder().messages(messages).build();
+    }
+
+    boolean hasSystemInstruction() {
+        return active.stream().anyMatch(entry -> !entry.loaded.skill.userMessage());
+    }
+
+    /** Preparation can run host code. Never dispatch an already assembled copy after revocation. */
+    void checkBeforeSend(Run run) {
+        for (var entry : active) {
+            if (entry.loaded.permission.check(run) != null) {
+                throw new IllegalStateException("Skill access changed during model preparation");
+            }
+        }
+    }
+
+    private record Insertion(int boundary, Loaded loaded) {}
+
+    private record Permission(ToolAuthorization policy, ToolAccess discovery, ToolAccess execution) {
+        ToolResult check(Run run) {
+            var stopped = ToolDiscovery.checkCurrent(run, policy, discovery);
+            if (stopped instanceof ToolResult.Denied) {
+                return ToolDispatcher.UNAVAILABLE;
+            }
+            return stopped != null ? stopped : ToolDiscovery.checkCurrent(run, policy, execution);
+        }
+
+        @Override
+        public String toString() {
+            return "Permission[redacted]";
+        }
+    }
+
+    private record Loaded(Skill skill, String body, Permission permission) {
+        boolean visible(ModelRequest request) {
+            return request.tools().stream().anyMatch(schema -> schema.name().equals(skill.name()));
+        }
+
+        Message instruction(boolean multipleSystemMessages) {
+            if (skill.userMessage()) {
+                return Message.user("[Skill: " + skill.name() + "]\n" + body);
+            }
+            return multipleSystemMessages ? Message.system(body)
+                    : Message.user("[Framework System Instruction]\n" + body);
+        }
+
+        @Override
+        public String toString() {
+            return "Loaded[redacted]";
+        }
+    }
+}
