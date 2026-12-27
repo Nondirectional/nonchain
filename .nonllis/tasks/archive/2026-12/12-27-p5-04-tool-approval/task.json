@@ -1,9 +1,9 @@
 {
   "name": "12-27-p5-04-tool-approval",
   "title": "P5-04 敏感工具的人工审批与运行恢复",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-12-27",
-  "completed_at": null,
+  "completed_at": "2026-12-27",
   "branch": "main",
   "parent": null,
   "notes": "",
