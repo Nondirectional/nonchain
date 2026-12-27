@@ -1,0 +1,12 @@
+{
+  "name": "12-27-p5-02-background-children",
+  "title": "P5-02 后台子任务排队、控制与单次交付",
+  "status": "in_progress",
+  "created_at": "2026-12-27",
+  "completed_at": null,
+  "branch": "main",
+  "parent": null,
+  "notes": "",
+  "tier": "large",
+  "tier_base": "large"
+}

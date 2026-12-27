@@ -38,8 +38,8 @@ final class ToolExecutor implements ToolDispatcher {
     }
 
     ToolAuthorization restrictedTo(ChildTask task) {
-        return access -> task.check() == null && policy.allows(access)
-                && task.target.authorization.allows(access) && policy.allows(access) && task.check() == null;
+        return access -> task.checkWorker() == null && policy.allows(access)
+                && task.target.authorization.allows(access) && policy.allows(access) && task.checkWorker() == null;
     }
 
     ToolExecutor forChild(Delegation target, ToolAuthorization narrowed) {
@@ -47,15 +47,15 @@ final class ToolExecutor implements ToolDispatcher {
     }
 
     ToolResult checkDelegation(Run run, ToolAccess raw, ToolAccess effective, ChildLink link) {
-        var stopped = checkPersonal(run, raw, effective);
+        var stopped = checkCandidateAndCall(run, raw, effective);
         return stopped == null ? check(run, raw.forChild(link.runId()), effective.forChild(link.runId())) : stopped;
     }
 
     @SuppressWarnings("removal")
-    ToolResult publishChild(ChildTask task, Run parent, ToolAccess access, String output) {
+    ToolResult publishChild(Supplier<ToolResult> checkAccess, Run parent, ToolAccess access, String output) {
         ToolResult.Executed result = new ToolResult.Success(output);
         for (var transform : after) {
-            var stopped = task.check();
+            var stopped = checkAccess.get();
             if (stopped != null) {
                 return stopped;
             }
@@ -69,7 +69,7 @@ final class ToolExecutor implements ToolDispatcher {
                 return new ToolResult.Failed();
             }
         }
-        var stopped = task.check();
+        var stopped = checkAccess.get();
         return stopped == null ? result : stopped;
     }
 
@@ -95,15 +95,22 @@ final class ToolExecutor implements ToolDispatcher {
         var fields = parsed.values();
         var selection = tool.targets();
         String target = null;
-        if (selection != null) {
+        boolean control = DelegationCatalog.CONTROLS.contains(tool);
+        var child = control ? run.children.find(fields.get("runId")) : null;
+        if (control) {
+            if (child == null || !entry.targets().contains(child.target.name())) {
+                return new Stop(ChildTask.MISSING);
+            }
+            target = child.target.name();
+        } else if (selection != null) {
             if (!(fields.get(selection.field()) instanceof String name) || !entry.targets().contains(name)) {
                 return new Stop(INVALID_TARGET);
             }
             target = name;
         }
 
-        var raw = new ToolAccess(context, call.name(), target, call.id(), fields);
-        var stopped = check(run, raw);
+        var raw = access(context, call, target, fields, child);
+        var stopped = child == null ? check(run, raw) : child.checkControl(raw, raw);
         if (stopped != null) {
             return new Stop(stopped);
         }
@@ -111,14 +118,16 @@ final class ToolExecutor implements ToolDispatcher {
         if (selection != null && !target.equals(bound.values().get(selection.field()))) {
             return new Stop(INVALID_TARGET);
         }
-        var effective = new ToolAccess(context, call.name(), target, call.id(), bound.values());
-        stopped = check(run, raw, effective);
+        var effective = access(context, call, target, bound.values(), child);
+        Supplier<ToolResult> checkAccess = () -> child == null
+                ? check(run, raw, effective) : child.checkControl(raw, effective);
+        stopped = checkAccess.get();
         if (stopped != null) {
             return new Stop(stopped);
         }
         try {
             onAttempt.accept(effective);
-            stopped = check(run, raw, effective);
+            stopped = checkAccess.get();
             if (stopped != null) {
                 return new Stop(stopped);
             }
@@ -126,7 +135,7 @@ final class ToolExecutor implements ToolDispatcher {
                 if (!guard.test(effective)) {
                     return new Stop(new ToolResult.Denied(ToolResult.DenialCode.TOOL_DENIED));
                 }
-                stopped = check(run, raw, effective);
+                stopped = checkAccess.get();
                 if (stopped != null) {
                     return new Stop(stopped);
                 }
@@ -134,10 +143,19 @@ final class ToolExecutor implements ToolDispatcher {
         } catch (CancellationException cancelled) {
             return new Stop(callbackCancellation(run));
         }
+        if (child != null) {
+            return (Action) () -> child.handleControl(step, raw, effective);
+        }
         if (tool == run.spec.delegations().delegate()) {
             return (Action) () -> run.children.submit(step, position, this, raw, effective);
         }
         return (Action) () -> execute(run, raw, effective, bound, pending);
+    }
+
+    private static ToolAccess access(ToolContext context, ToolCall call, String target,
+                                     java.util.Map<String, Object> fields, ChildTask child) {
+        var access = new ToolAccess(context, call.name(), target, call.id(), fields);
+        return child == null ? access : access.forChild(child.link.runId());
     }
 
     private ToolResult execute(Run run, ToolAccess raw, ToolAccess effective, Tool.Bound bound,
@@ -159,7 +177,7 @@ final class ToolExecutor implements ToolDispatcher {
             }
         }
         // Ordinary handlers can read private records. Only effectful ones receive an operation key.
-        var personal = new ToolContext.PersonalAccess(() -> checkPersonal(run, raw, effective));
+        var personal = new ToolContext.PersonalAccess(() -> checkCandidateAndCall(run, raw, effective));
         var outcome = invoke(run, raw, effective, bound, pending, personal);
         if (!(outcome instanceof ToolResult.Executed result)
                 || (pending == null && after.isEmpty() && !personal.requested())) {
@@ -237,12 +255,13 @@ final class ToolExecutor implements ToolDispatcher {
 
     private ToolResult checkPublication(Run run, ToolAccess raw, ToolAccess effective,
                                         ToolContext.PersonalAccess personal) {
-        return personal.requested() ? checkPersonal(run, raw, effective) : check(run, raw, effective);
+        return personal.requested() ? checkCandidateAndCall(run, raw, effective) : check(run, raw, effective);
     }
 
-    private ToolResult checkPersonal(Run run, ToolAccess raw, ToolAccess effective) {
-        var candidate = new ToolAccess(new ToolContext(run), raw.toolName(), raw.target().orElse(null),
-                null, java.util.Map.of());
+    ToolResult checkCandidateAndCall(Run run, ToolAccess raw, ToolAccess effective) {
+        // A worker may be checking a parent's grant. Discovery keeps its owner, never an operation key.
+        var context = raw.context().idempotencyKey().isEmpty() ? raw.context() : new ToolContext(run);
+        var candidate = new ToolAccess(context, raw.toolName(), raw.target().orElse(null), null, java.util.Map.of());
         var discovery = check(run, candidate);
         if (discovery instanceof ToolResult.Denied) {
             return UNAVAILABLE;

@@ -49,7 +49,7 @@
 ### P5 · 子代理与人工审批
 
 - [x] **P5-01** 用子 Run 统一前台与后台[委派](#工具skill-与子代理)，验证父子关联、权限收窄、资料按需继承和真实终态传递。 [父子运行与独立终态](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ChildRunTest.java)
-- [ ] **P5-02** 验证后台排队、并发上限、转向、超时和取消，确保结果只交付一次，运行结束后无遗留排队任务。
+- [x] **P5-02** 验证后台排队、并发上限、转向、超时和取消，确保结果只交付一次，运行结束后无遗留排队任务。 [后台队列](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/BackgroundQueueTest.java) [单次交付](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/BackgroundDeliveryTest.java)
 - [ ] **P5-03** 在子任务启动、控制和结果交付时复核授权，验证排队或等待期间撤权后不会启动或泄露结果。
 - [ ] **P5-04** 支持等待审批、批准、拒绝和恢复，验证重复批准不会重复执行，批准后仍检查当前权限。
 

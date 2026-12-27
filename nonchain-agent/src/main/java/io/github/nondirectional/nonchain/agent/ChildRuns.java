@@ -1,21 +1,23 @@
 package io.github.nondirectional.nonchain.agent;
 
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** Per-parent records, ordered by the original step and position even with parallel tool workers. */
 final class ChildRuns {
     private final Run parent;
     private final Telemetry telemetry;
     private final TokenBudget budget;
+    private final BackgroundQueue.Limits limits;
+    private BackgroundQueue queue;
     private volatile boolean stopping;
-    private final ExecutorService queue = Executors.newSingleThreadExecutor(
-            Thread.ofVirtual().inheritInheritableThreadLocals(false).factory());
+    private final ConcurrentHashMap<String, ChildTask> background = new ConcurrentHashMap<>();
     private final ConcurrentSkipListMap<Long, ChildTask> records = new ConcurrentSkipListMap<>();
 
-    ChildRuns(Run parent, Telemetry telemetry, TokenBudget budget) {
+    ChildRuns(Run parent, Telemetry telemetry, TokenBudget budget, BackgroundQueue.Limits limits) {
+        this.limits = limits;
+        queue = new BackgroundQueue(limits);
         this.parent = parent;
         this.telemetry = telemetry;
         this.budget = budget;
@@ -38,11 +40,21 @@ final class ChildRuns {
                 task.execute();
                 return task.deliver();
             }
-            queue.execute(task::runInBackground);
-            return new ToolResult.Success(task.link.runId().toString());
+            queue.submit(task);
+            String id = task.link.runId().toString();
+            background.put(id, task);
+            return new ToolResult.Success(id);
         }
         task.execute();
         return task.deliver();
+    }
+
+    ChildTask find(Object id) {
+        return id instanceof String key ? background.get(key) : null;
+    }
+
+    long newDeadline() {
+        return queue.newDeadline();
     }
 
     static long index(int step, int position) {
@@ -58,10 +70,10 @@ final class ChildRuns {
         records.values().forEach(ChildTask::checkDelivered);
     }
 
-    ToolResult checkHistoryBefore(int step) {
+    ToolResult checkHistoryBefore(int step, Run worker) {
         // Only preceding groups have been appended to the parent's history snapshot.
         for (var source : records.headMap(index(step, 1)).values()) {
-            var stopped = source.checkHistorySource();
+            var stopped = source.checkHistorySource(step, worker);
             if (stopped != null) {
                 return stopped;
             }
@@ -78,18 +90,18 @@ final class ChildRuns {
     }
 
     void collect() {
-        for (var task : records.values()) {
-            if (task.pending()) {
-                task.await();
-                parent.state.join(task.link, task.deliver());
-            }
+        var batch = records.values().stream().filter(ChildTask::pending).toList();
+        queue.collect(batch);
+        queue = new BackgroundQueue(limits);
+        for (var task : batch) {
+            parent.cancellation.throwIfCancelled();
+            parent.state.join(task.link, task.deliver());
         }
     }
 
     List<ChildRun> finish() {
         // No callbacks or waits under the parent control lock. Wait for admitted handlers to relinquish resources.
         stopping = true;
-        records.values().forEach(task -> task.control.cancel());
         queue.close();
         return records.values().stream().map(ChildTask::summary).toList();
     }

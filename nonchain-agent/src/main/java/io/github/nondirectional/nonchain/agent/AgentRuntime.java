@@ -2,6 +2,7 @@ package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.core.RunId;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -20,6 +21,7 @@ public final class AgentRuntime implements AutoCloseable {
     private final ContextProvider contextProvider;
     private final ContextCompactor compactor;
     private final TokenBudget budget;
+    private final BackgroundQueue.Limits background;
     private final Executor executor;
     private final Semaphore asyncSlots;
     private volatile boolean closed;
@@ -32,6 +34,7 @@ public final class AgentRuntime implements AutoCloseable {
         contextProvider = builder.contextProvider;
         compactor = builder.compactor;
         budget = builder.tokenBudget;
+        background = new BackgroundQueue.Limits(builder.maxParallelChildren, builder.backgroundWaitNanos);
         executor = builder.executor;
         asyncSlots = new Semaphore(builder.maxConcurrentAsyncRuns);
     }
@@ -104,7 +107,7 @@ public final class AgentRuntime implements AutoCloseable {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(request, "request");
         return new Run(spec, request, Session.empty(SessionKey.of(spec, request)), telemetry, releaseSlot,
-                contextProvider, compactor, budget, null);
+                contextProvider, compactor, budget, null, background);
     }
 
     public static final class Builder {
@@ -118,6 +121,8 @@ public final class AgentRuntime implements AutoCloseable {
         private Executor executor = command -> Thread.ofVirtual().inheritInheritableThreadLocals(false).start(command);
         private int maxConcurrentAsyncRuns = 128;
         private int maxParallelTools = 1;
+        private int maxParallelChildren = BackgroundQueue.DEFAULTS.parallelism();
+        private long backgroundWaitNanos = BackgroundQueue.DEFAULTS.waitNanos();
         private ToolAuthorization authorization = access -> false;
         private Consumer<ToolAccess> onToolAttempt = access -> {};
         private final List<Predicate<ToolAccess>> before = new ArrayList<>();
@@ -152,6 +157,31 @@ public final class AgentRuntime implements AutoCloseable {
                 throw new IllegalArgumentException("Tool concurrency limit must be positive");
             }
             maxParallelTools = value;
+            return this;
+        }
+
+        /** Limit background children per parent, independently of tool and async run limits. Default 1. */
+        public Builder maxParallelChildren(int value) {
+            if (value < 1) {
+                throw new IllegalArgumentException("Child concurrency limit must be positive");
+            }
+            maxParallelChildren = value;
+            return this;
+        }
+
+        /**
+         * Bound each explicit wait and the parent's entire collection batch. Default 60 seconds.
+         * After a batch timeout, the parent still waits for cooperative worker shutdown.
+         */
+        public Builder backgroundWaitTimeout(Duration value) {
+            if (!Objects.requireNonNull(value, "background wait timeout").isPositive()) {
+                throw new IllegalArgumentException("Background wait timeout must be positive");
+            }
+            try {
+                backgroundWaitNanos = value.toNanos();
+            } catch (ArithmeticException overflow) {
+                throw new IllegalArgumentException("Background wait timeout exceeds nanosecond range", overflow);
+            }
             return this;
         }
 

@@ -28,6 +28,10 @@ public final class ToolAccess {
         this.arguments = arguments;
     }
 
+    ToolAccess inContext(ToolContext scope) {
+        return scope == context ? this : new ToolAccess(scope, toolName, target, callId, arguments, childRunId);
+    }
+
     ToolAccess forChild(RunId id) {
         return new ToolAccess(context, toolName, target, callId, arguments, id);
     }

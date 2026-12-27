@@ -11,7 +11,30 @@ import java.util.Set;
 /** Ordered, single-level targets. The model can invoke them only through the run's dispatcher. */
 public final class DelegationCatalog {
     public static final String DELEGATE = "delegate_to_subagent";
-    static final Set<String> RESERVED = Set.of(DELEGATE, "get_subagent_result", "steer_subagent");
+    public static final String GET_RESULT = "get_subagent_result";
+    public static final String STEER = "steer_subagent";
+    static final Set<String> RESERVED = Set.of(DELEGATE, GET_RESULT, STEER);
+
+    private record Query(String runId, Optional<Boolean> waitForCompletion) {}
+
+    private record Steering(String runId, String message) {
+        private Steering {
+            if (message.isBlank()) {
+                throw new IllegalArgumentException("Missing steering message");
+            }
+        }
+    }
+
+    static final List<Tool<?, ?>> CONTROLS = List.of(
+            builtin(GET_RESULT, "Get a background result once. Set waitForCompletion to true to wait, "
+                    + "otherwise poll for PENDING or RUNNING.", Query.class),
+            builtin(STEER, "Send a message to a pending or running background task.", Steering.class));
+
+    private static <T extends Record> Tool<T, String> builtin(String name, String description, Class<T> input) {
+        return Tool.define(name, description, input, String.class, (context, task) -> {
+            throw new IllegalStateException("Delegation requires an active parent run");
+        });
+    }
 
     private record Task(String target, String task, Optional<Boolean> background) {
         private Task {
@@ -49,9 +72,8 @@ public final class DelegationCatalog {
                     throw new IllegalStateException("Conflicting delegation tool '" + name + "'");
                 }
             }
-            delegate = Tool.define(DELEGATE, "Delegate a task", Task.class, String.class, (context, task) -> {
-                throw new IllegalStateException("Delegation requires an active parent run");
-            }).targets("target", names.toArray(String[]::new));
+            delegate = builtin(DELEGATE, "Delegate a task", Task.class)
+                    .targets("target", names.toArray(String[]::new));
         }
     }
 

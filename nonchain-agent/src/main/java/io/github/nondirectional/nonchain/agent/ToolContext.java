@@ -9,7 +9,14 @@ public final class ToolContext extends RunContext {
     private final PersonalAccess personal;
 
     ToolContext(Run run) {
-        this(run, null);
+        this(run, null, null);
+    }
+
+    /** Recheck a parent grant on a child worker. Keep the owner, observe the entire cancellation chain. */
+    ToolContext(Run owner, Run worker) {
+        super(owner, worker.workerCancellation, null, null);
+        personal = null;
+        idempotencyKey = null;
     }
 
     ToolContext(Run run, ToolEffect operation) {
@@ -17,7 +24,7 @@ public final class ToolContext extends RunContext {
     }
 
     ToolContext(Run run, ToolEffect operation, PersonalAccess personal) {
-        super(run, personal == null ? null : personal::allowed,
+        super(run, run.workerCancellation, personal == null ? null : personal::allowed,
                 personal == null ? null : code -> personal.stop(new ToolResult.Denied(code)));
         this.personal = personal;
         idempotencyKey = operation == null ? null : operation.idempotencyKey();

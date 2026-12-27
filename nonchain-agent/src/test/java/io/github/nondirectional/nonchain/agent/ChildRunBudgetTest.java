@@ -260,4 +260,48 @@ class ChildRunBudgetTest {
         return ScriptedChatModel.builder().config(new ModelConfig("writer",
                 ModelCapabilities.of(30, 15, ModelCapabilities.Feature.values()))).build();
     }
+
+    @Test
+    void steeringCountsBeforeTheNextBackgroundSend() {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var tool = Tool.define("pause", "pause", Empty.class, String.class, (ctx, value) -> {
+            entered.countDown();
+            awaitLatch(release);
+            return "done";
+        });
+        var kid = ScriptedChatModel.of(call("a", "pause"));
+        var model = ScriptedChatModel.builder().reply(delegate(true)).respond(c -> {
+            awaitLatch(entered);
+            return ModelResponse.tools(List.of(steer("edit", c.request().messages().getLast().text(), "extra")));
+        }).reply(ModelResponse.text("hold")).reply(ModelResponse.text("final")).build();
+        var spec = parent(model).delegates(child(kid).tools(tool).build()).build();
+        var measured = new ArrayList<ModelRequest>();
+        try (var app = AgentRuntime.builder().authorization(a -> true).afterToolCall((a, result) -> {
+            if (DelegationCatalog.STEER.equals(a.toolName())) {
+                release.countDown();
+            }
+            return result;
+        }).tokenBudget(TokenBudget.reserveOutput(10, (m, config, input, stream) -> {
+            if (m == kid) {
+                measured.add(input);
+                if (input.messages().contains(Message.user("extra"))) {
+                    return 8190;
+                }
+            }
+            return 20;
+        })).build()) {
+            var result = app.run(spec, request().build());
+            assertEquals(RunStatus.COMPLETED, result.status());
+            assertEquals(RunStatus.BUDGET_EXCEEDED, result.children().getFirst().status());
+            assertEquals(1, result.children().getFirst().modelCalls());
+            assertEquals(2, measured.size());
+            assertEquals(Message.user("extra"), measured.getLast().messages().getLast());
+            assertTrue(model.calls().getLast().request().messages().getLast().text().contains("BUDGET_EXCEEDED"));
+        } finally {
+            release.countDown();
+        }
+        kid.assertExhausted();
+        model.assertExhausted();
+    }
 }

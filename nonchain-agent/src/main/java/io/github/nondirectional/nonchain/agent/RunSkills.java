@@ -29,7 +29,11 @@ final class RunSkills {
             var call = item.permission.execution.callId().orElseThrow();
             var permission = new Permission(policy, new ToolAccess(context, name, null, null, Map.of()),
                     new ToolAccess(context, name, null, call, Map.of()));
-            var grant = new Inherited(parent, item, permission);
+            var owner = new ToolContext(parent, child);
+            var original = item.permission;
+            var parentGrant = new Permission(original.policy, original.discovery.inContext(owner),
+                    original.execution.inContext(owner));
+            var grant = new Inherited(parent, item, parentGrant, permission);
             if (grant.allowed(child)) {
                 inherited.add(grant);
             }
@@ -139,15 +143,15 @@ final class RunSkills {
         }
     }
 
-    private record Inherited(Run parent, Loaded item, Permission permission) {
+    private record Inherited(Run parent, Loaded item, Permission parentGrant, Permission permission) {
         boolean allowed(Run child) {
-            return parentAllows() && permission.check(child) == null && parentAllows();
+            return parentAllows(child) && permission.check(child) == null && parentAllows(child);
         }
 
-        private boolean parentAllows() {
+        private boolean parentAllows(Run child) {
             var hidden = TraceScope.hideForeign(parent.id);
             try (hidden) {
-                return item.permission.check(parent) == null;
+                return parentGrant.check(child) == null;
             }
         }
     }

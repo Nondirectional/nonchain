@@ -64,6 +64,14 @@ record ToolDiscovery(List<ToolSchema> schemas, Map<String, Entry> entries, Map<S
         if (!permitted.isEmpty()) {
             visible.add(children.schema(permitted));
             entries.put(DelegationCatalog.DELEGATE, new Entry(children.delegate(), permitted));
+            for (var control : DelegationCatalog.CONTROLS) {
+                var name = control.schema().name();
+                var targets = permitted.stream().filter(target -> allowed(context, policy, name, target)).toList();
+                if (!targets.isEmpty()) {
+                    visible.add(control.schema());
+                    entries.put(name, new Entry(control, targets));
+                }
+            }
         }
         return new ToolDiscovery(visible, entries, skills);
     }

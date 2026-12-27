@@ -193,6 +193,14 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 后台任务的运行 ID 要完整保留到后续请求。只按文本是否为 UUID 判断，会阻止普通工具结果按预算精简。先按步骤和位置核对后台记录，再按回执消息的对象身份跳过摘录和摘要替换。用[预算测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ChildRunBudgetTest.java)对照两种回执。已登记的任务在排队时被取消，也要保存已启用的子 Trace 和零步骤取消终态，不能发出启动事件。父任务须等已启动的工作退出，参见[后台退出测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ChildProgressTest.java)。
 
+### 后台排队与单次交付
+
+每个父运行独立限制后台并发。入队、按序补位和关闭准入共用一个同步边界，锁外执行策略、进度回调和等待。显式等待超时只结束这次等待。父级收集整批结果用同一个单调时钟截止时间。到期先清空排队项并通知活动工作停止，再在锁外发布排队项终态。逐条重新计时会让后排任务额外占用一整段等待时间。用[后台队列测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/BackgroundQueueTest.java)核对已完成结果、未启动项零发送和下一批准入。
+
+子任务复核父级授权时保留原身份、会话、工具参数和记录关联，向回调传递当前工作线程对应的 `workerCancellation`。例如批次超时只停止子任务，若照搬父级取消信号，正在轮询信号的授权回调会一直阻塞，父运行也无法退出。候选发现、具体委派、先前交付的回执和继承的 Skill 都要遵守这条约定。回到父级交付时仍用父级信号，避免把子级停止误报为父级取消。用[停止信号测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ChildCancellationTest.java)验证回调能退出、父任务仍可继续。
+
+控制工具按本轮允许目标与本次父运行的后台记录求交。轮询未完成时保留领取权，终态获取与隐式交付共用一次原子消费。显式回执按获取步骤进入真实交互，隐式结果只进入工作副本。例如第一步启动、第三步领取的正文到第四步才能作为先前交互被选取。使用该正文时同时复核原委派和获取调用，按启动步骤判断会把尚未交付的内容算入历史。参见[并发领取和历史复核测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/BackgroundDeliveryTest.java)。
+
 ## 构建与消费验证
 
 ```sh

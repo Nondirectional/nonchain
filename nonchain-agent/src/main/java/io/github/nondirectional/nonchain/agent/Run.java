@@ -39,15 +39,16 @@ final class Run {
 
     Run(AgentSpec spec, RunRequest request, Session session, Telemetry telemetry, Runnable releaseSlot,
         ContextProvider contextProvider, ContextCompactor compactor) {
-        this(spec, request, session, telemetry, releaseSlot, contextProvider, compactor, null, null);
+        this(spec, request, session, telemetry, releaseSlot, contextProvider, compactor, null, null, BackgroundQueue.DEFAULTS);
     }
 
     Run(AgentSpec spec, RunRequest request, Session session, Telemetry telemetry, Runnable releaseSlot,
-        ContextProvider contextProvider, ContextCompactor compactor, TokenBudget budget, ChildTask origin) {
+        ContextProvider contextProvider, ContextCompactor compactor, TokenBudget budget, ChildTask origin,
+        BackgroundQueue.Limits background) {
         this.origin = origin;
         control = origin == null ? new RunControl() : origin.control;
         id = control.id;
-        children = spec.delegations().names().isEmpty() ? null : new ChildRuns(this, telemetry, budget);
+        children = spec.delegations().names().isEmpty() ? null : new ChildRuns(this, telemetry, budget, background);
         this.compactor = compactor;
         this.contextProvider = contextProvider;
         privateContext = children != null || origin != null || compactor != null || contextProvider != null
@@ -95,7 +96,7 @@ final class Run {
             children.requireDeliveredAccess();
         }
         if (origin != null) {
-            origin.requireAccess();
+            origin.requireAccess(this);
         }
     }
 

@@ -171,24 +171,46 @@ class ChildProgressTest {
         }
     }
 
-    private static void awaitLatch(CountDownLatch latch) {
-        try {
-            if (!latch.await(5, TimeUnit.SECONDS)) {
-                throw new AssertionError("Coordination timeout");
-            }
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError(ex);
-        }
+    @Test
+    void repeatedTargetsKeepSeparateProgressEvenWhenTheListenerFails() {
+        verifyProgress(false);
+        verifyProgress(true);
     }
 
-    private static void waitForCancellation(io.github.nondirectional.nonchain.core.CancellationToken signal) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
-        while (!signal.isCancelled() && System.nanoTime() < deadline) {
-            java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+    private static void verifyProgress(boolean background) {
+        var events = new CopyOnWriteArrayList<ChildProgress>();
+        var kid = ScriptedChatModel.of(ModelResponse.text("first"), ModelResponse.text("next"));
+        var model = background
+                ? ScriptedChatModel.of(delegate(true), delegate(true), ModelResponse.text("hold"), ModelResponse.text("done"))
+                : ScriptedChatModel.of(foreground(), foreground(), ModelResponse.text("done"));
+        var spec = parent(model).delegates(child(kid).build()).build();
+        try (var app = AgentRuntime.builder().maxParallelChildren(2).authorization(a -> true).build()) {
+            var result = app.run(spec, request().onChildProgress(progress -> {
+                events.add(progress);
+                throw new IllegalStateException("private-listener");
+            }).build());
+            assertEquals(RunStatus.COMPLETED, result.status());
+            assertEquals("done", result.output());
+            assertEquals(2, result.children().stream().map(c -> c.link().runId()).distinct().count());
+            for (int i = 0; i < 2; i++) {
+                var link = result.children().get(i).link();
+                assertEquals(result.runId(), link.parentRunId());
+                assertEquals(i + 1, link.step());
+                assertEquals(background, link.background());
+                String reply = background ? link.runId().toString() : List.of("first", "next").get(i);
+                assertEquals(new ToolAction("delegate", new ToolResult.Success(reply)),
+                        result.steps().get(i).toolResults().getFirst());
+                var own = events.stream().filter(p -> link.equals(p.link())).toList();
+                assertTrue(own.getFirst().event().isEmpty());
+                assertEquals(1, own.stream().filter(p -> p.event().isEmpty()).count());
+                var actual = own.stream().flatMap(p -> p.event().stream()).toList();
+                assertTrue(actual.stream().allMatch(e -> e.runId().equals(link.runId())));
+                assertEquals(new RunEvent.Started(link.runId()), actual.getFirst());
+                assertEquals(new RunEvent.Terminal(link.runId(), RunStatus.COMPLETED, 1), actual.getLast());
+                assertEquals(1, actual.stream().filter(RunEvent.Terminal.class::isInstance).count());
+            }
         }
-        if (!signal.isCancelled()) {
-            throw new AssertionError("Expected cancellation");
-        }
+        kid.assertExhausted();
+        model.assertExhausted();
     }
 }

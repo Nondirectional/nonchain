@@ -21,16 +21,16 @@ public sealed class RunContext permits ToolContext {
     private final BooleanSupplier reader;
 
     RunContext(Run run) {
-        this(run, null, null);
+        this(run, run.workerCancellation, null, null);
     }
 
-    RunContext(Run run, BooleanSupplier reader, Consumer<ToolResult.DenialCode> rejection) {
+    RunContext(Run run, CancellationToken signal, BooleanSupplier reader, Consumer<ToolResult.DenialCode> rejection) {
         this.reader = reader;
         this.rejection = rejection;
         runId = run.id;
         origin = run.origin == null ? null : run.origin.link;
         session = run.session.key();
-        cancellation = run.workerCancellation;
+        cancellation = signal;
         privateContext = run.privateContext;
         resources = run.request.resources();
     }

@@ -5,6 +5,8 @@ import io.github.nondirectional.nonchain.model.ModelResponse;
 import io.github.nondirectional.nonchain.model.ToolCall;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 final class ChildFixtures {
     static final RunIdentity OWNER = new RunIdentity("tenant", "operator");
@@ -32,6 +34,16 @@ final class ChildFixtures {
                 + StoredJson.write(task) + ",\"background\":" + background + "}");
     }
 
+    static ToolCall query(String id, String runId, boolean wait) {
+        var args = wait ? java.util.Map.of("runId", runId, "waitForCompletion", true) : java.util.Map.of("runId", runId);
+        return new ToolCall(id, DelegationCatalog.GET_RESULT, StoredJson.write(args));
+    }
+
+    static ToolCall steer(String id, String runId, String message) {
+        return new ToolCall(id, DelegationCatalog.STEER,
+                StoredJson.write(java.util.Map.of("runId", runId, "message", message)));
+    }
+
     static ModelResponse delegate(boolean background) {
         return ModelResponse.tools(List.of(task("delegate", "writer", "draft", background)));
     }
@@ -43,6 +55,27 @@ final class ChildFixtures {
 
     static ModelResponse call(String id, String name) {
         return ModelResponse.tools(List.of(new ToolCall(id, name, "{}")));
+    }
+
+    static void awaitLatch(CountDownLatch latch) {
+        try {
+            if (!latch.await(5, TimeUnit.SECONDS)) {
+                throw new AssertionError("Coordination timeout");
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(ex);
+        }
+    }
+
+    static void waitForCancellation(io.github.nondirectional.nonchain.core.CancellationToken signal) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+        while (!signal.isCancelled() && System.nanoTime() < deadline) {
+            java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+        }
+        if (!signal.isCancelled()) {
+            throw new AssertionError("Expected cancellation");
+        }
     }
 
     private ChildFixtures() {}
