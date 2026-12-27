@@ -61,7 +61,7 @@ public final class TranscriptCodec {
         }
     }
 
-    private static Map<String, Object> message(Message message) {
+    static Map<String, Object> message(Message message) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("role", message.role().name().toLowerCase(Locale.ROOT));
         if (message.parts().size() == 1 && message.parts().getFirst() instanceof TextPart text) {

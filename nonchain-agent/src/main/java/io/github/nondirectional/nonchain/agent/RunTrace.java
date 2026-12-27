@@ -31,6 +31,7 @@ public record RunTrace(RunId runId, RunStatus status, int completedSteps, Option
     private static void validateTree(List<TraceSpan> spans) {
         var byId = new HashMap<Long, TraceSpan>();
         var steps = new HashSet<Integer>();
+        var compactions = new HashSet<Integer>();
         var actions = new HashSet<Long>();
         var root = spans.getFirst();
         for (var span : spans) {
@@ -38,6 +39,7 @@ public record RunTrace(RunId runId, RunStatus status, int completedSteps, Option
             boolean valid = switch (span.kind()) {
                 case RUN -> span == root;
                 case MODEL -> parent == root && steps.add(span.step());
+                case COMPACTION -> parent == root && !steps.contains(span.step()) && compactions.add(span.step());
                 case TOOL -> parent != null && parent.kind() == TraceSpan.Kind.MODEL && parent.step() == span.step()
                         && actions.add(((long) span.step() << 32) | span.position());
             };

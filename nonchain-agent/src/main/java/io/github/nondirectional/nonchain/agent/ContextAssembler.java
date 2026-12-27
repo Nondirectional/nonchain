@@ -14,15 +14,20 @@ final class ContextAssembler {
 
     private ContextAssembler() {}
 
-    static ModelContext assemble(Run run, ModelRequest original, boolean multiple) {
+    static ModelContext assemble(Run run, ModelRequest original, boolean multiple, ContextSelection selection) {
         // Skill boundaries are relative to this run's interactions, before any variable-length prefix or history.
-        var current = run.skills.inject(original.messages(), multiple);
+        var current = run.skills.inject(selection.current(original.messages()), multiple);
         var snapshot = run.context;
-        var prefix = new ArrayList<Message>(3);
+        var data = snapshot.referenceData();
+        var references = data.subList(0, Math.min(data.size(), selection.references()));
+        var prefix = new ArrayList<Message>(4);
         String platform = snapshot.platformInstructions();
         String agent = run.spec.instructions();
-        if (!snapshot.referenceData().isEmpty()) {
+        if (!references.isEmpty()) {
             platform = join(platform, RULE);
+        }
+        if (selection.summary() != null) {
+            platform = join(platform, ConversationSummary.RULE);
         }
         if (multiple && !platform.isBlank() && !agent.isBlank()) {
             prefix.add(Message.system(platform));
@@ -33,10 +38,13 @@ final class ContextAssembler {
                 prefix.add(Message.system(instructions));
             }
         }
-        if (!snapshot.referenceData().isEmpty()) {
-            prefix.add(Message.user(LABEL + "\n" + StoredJson.write(snapshot.referenceData())));
+        if (!references.isEmpty()) {
+            prefix.add(Message.user(LABEL + "\n" + StoredJson.write(references)));
         }
-        return new ModelContext(prefix, run.session.transcript().entries(), current);
+        if (selection.summary() != null) {
+            prefix.add(selection.summary().message());
+        }
+        return new ModelContext(prefix, selection.history(run.session.transcript().entries()), current);
     }
 
     private static String join(String first, String last) {

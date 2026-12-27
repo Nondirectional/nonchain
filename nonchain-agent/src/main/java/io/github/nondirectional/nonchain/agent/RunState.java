@@ -18,6 +18,7 @@ final class RunState {
     private final List<Message> additions = new ArrayList<>();
     private final List<Step> steps = new ArrayList<>();
     private final List<TokenEstimate> estimates = new ArrayList<>();
+    private int summaryCalls;
     private Optional<TokenUsage> usage = Optional.empty();
     private OptionalLong window = OptionalLong.empty();
     private String output = "";
@@ -87,17 +88,29 @@ final class RunState {
         inFlight.append(value);
     }
 
+    int modelCalls() {
+        return steps.size() + summaryCalls;
+    }
+
+    void recordSummary(Optional<TokenUsage> reported) {
+        addUsage(reported);
+        summaryCalls++;
+    }
+
+    private void addUsage(Optional<TokenUsage> reported) {
+        try {
+            usage = modelCalls() == 0 ? reported : usage.flatMap(total -> reported.map(total::plus));
+        } catch (ArithmeticException overflow) {
+            usage = Optional.empty();
+        }
+    }
+
     void record(Step step) {
         if (step.number() != completedSteps() + 1) {
             throw new IllegalStateException("Out-of-order step");
         }
         var response = step.response();
-        var reported = response.usage();
-        try {
-            usage = steps.isEmpty() ? reported : usage.flatMap(total -> reported.map(total::plus));
-        } catch (ArithmeticException overflow) {
-            usage = Optional.empty();
-        }
+        addUsage(response.usage());
         steps.add(step);
         interact(response.asMessage());
         for (var action : step.toolResults()) {

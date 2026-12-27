@@ -424,7 +424,7 @@ model.assertExhausted();
 
 - 模型配置和实时声明都要提供窗口并支持 `MEASURABLE_INPUT`。从两者较小的窗口扣除完整预留，再与估算值比较。即使预留无效、配额为零或会话读取失败，结果与 Trace 也记录这个较小窗口。任一窗口未知时两处都显示未知。实际输出上限取预留、已配置默认值和两处已知输出上限中的最小值，只应用于本次请求。
 - 每次预检都先准备模型消息。估算器接收实际模型、本轮配置快照、只读请求和流式标志。按快照选择编码，避免重新读取模型时恰好遇到一次配置切换。它是受信宿主代码，即使输入私密也会读到正文。请计入消息分段、工具 Schema、协议开销和图片等内容。估算器必须可并发调用，无法计量时应抛出异常。
-- 超限请求不产生 `ModelStarted` 或模型 Trace，保留已完成的步骤与外部操作记录，不重放工具、不追加未完成的会话尾部。估算器或开始事件返回后，若模型声明、工具或 Skill 授权不再适用，停止发送。调用次数配额仍独立生效。
+- 未开启压缩或压缩后仍超限的请求不产生 `ModelStarted` 或模型 Trace，保留已完成的步骤与外部操作记录，不重放工具、不追加未完成的会话尾部。估算器或开始事件返回后，若模型声明、工具或 Skill 授权不再适用，停止发送。调用次数配额仍独立生效。
 - 工具和 Skill 的授权查询有可能阻塞。向准备函数、估算器或模型移交输入前，先核对授权，再读取配置和能力，最后复核授权，以免读模型声明期间撤销的 Skill 正文仍被交付。模型声明与权限查询须无副作用。独立服务之间没有原子快照。宿主与模型服务须在受理请求时保证配置和授权仍然有效，尤其要处理最后一次授权查询期间发生的配置变更。
 
 | 情况 | 结果 |
@@ -436,6 +436,44 @@ model.assertExhausted();
 | 估算器返回负数或抛出非致命异常 | `FAILED`，`TOKEN_ESTIMATE_FAILED`，原异常不进入诊断 |
 
 见[预算边界](src/test/java/io/github/nondirectional/nonchain/agent/TokenBudgetTest.java)、[授权查询与窗口切换](src/test/java/io/github/nondirectional/nonchain/agent/TokenBudgetGateTest.java)、[并行工具与恢复](src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecoveryTest.java)和[本地协议验证](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderBudgetTest.java)。
+
+## 超限时压缩工作副本
+
+压缩默认关闭。宿主可以指定有权读取旧会话和工具交互的摘要模型。下面给旧会话保存一轮对话，允许将它摘要，模拟压缩前后的输入计量。
+
+```java
+var model = ScriptedChatModel.of(ModelResponse.text("工期为 30 天"));
+var summary = ScriptedChatModel.of(ModelResponse.text("甲项目工期 30 天"));
+var sessions = new InMemorySessionStore();
+var key = new SessionKey(new RunIdentity("org", "alice"), "reader", "files");
+var old = Message.user("项目明细".repeat(2000) + "工期 30 天");
+sessions.append(key, 0, List.of(old, Message.assistant("已读")));
+var budget = TokenBudget.reserveOutput(1024, (active, config, prepared, streaming) ->
+    active == summary ? 6000 : prepared.messages().contains(old) ? 8100 : 4100);
+var spec = AgentSpec.builder().name(key.agentId()).model(model).build();
+var request = RunRequest.builder().identity(key.identity()).sessionId(key.sessionId())
+    .input("只回答工期").modelCallBudget(2).build();
+try (var app = AgentRuntime.builder().sessionStore(sessions).tokenBudget(budget)
+        .contextCompactor(ContextCompactor.incremental(summary).keepRecentTurns(0)).build()) {
+    var result = app.run(spec, request);
+    System.out.println(result.status() + " " + result.estimates().stream()
+        .map(TokenEstimate::inputTokens).toList());
+    System.out.println(sessions.load(key).transcript().entries().getFirst().equals(old));
+}
+summary.assertExhausted();
+model.assertExhausted();
+```
+
+输出 `COMPLETED [8100, 4100]` 和 `true`。主模型只收到符合预算的工作副本。下一次运行仍从原始记录组装。
+
+1. 主请求超限时先从末尾按批移除相关性较低的参考资料，再精简较早历史及本次已完成工具组中的长结果。`toolExcerpt(2048)` 默认保留首尾合计 2048 个 Unicode 码点，另加省略标识。调用、结果顺序和短回执保留。
+2. 仍超限才更新摘要。默认保留最近两轮历史，遇到图片后停止选取历史前缀。平台和 Agent 指令、当前输入、转向、Skill 正文与收尾指令不交给摘要器。请将必须逐字保留的历史约束显式设为宿主规则。摘要只包含上次摘要与新增的较早完整历史、已完成工具组所提供的信息，带覆盖范围和来源角色，按不可信用户资料处理。它不会写入会话，也不能授予权限。
+3. 每次缩减都重新准备和计量主请求。`maxPasses(8)` 默认每个主请求最多缩减八次，其中至多一次尝试摘要。摘要使用独立的非流式请求，不带工具，不递归压缩。默认沿用主预算的估算器和预留量，按摘要模型自身窗口检查，也可以用 `incremental(summary, summaryBudget)` 另行指定。在准备、估算或发送摘要请求前，先检查摘要模型声明，复核主请求，再核对摘要模型声明、授权和取消。模型服务应在受理时再次保证权限与声明有效。两种调用都消耗 `modelCallBudget`，摘要前须为主请求留一次额度。
+4. 摘要异常、超限、未完整结束或不能使请求符合预算时，保留上次有效摘要，按 `BUDGET_EXCEEDED` 退出。主请求准备、估算、授权和取消仍适用原有规则。全程按私密请求处理。`estimates()` 只记录主请求各次有效计量，`usage()` 汇总两种调用的实际用量，有缺失时保持未知。`CompactionStarted`、`CompactionFinished` 和 `COMPACTION` Trace 提供计量、次数、耗时与结果，不提供正文。
+
+导入已结束的旧历史时，可以在副本上调用 `ContextWindow.lastMessages(history, count)` 或 `ContextWindow.lastTokens(history, limit, cost)`。两者先为全部系统指令留出空间，再保留能装下的最近完整消息组，剔除孤立、缺失或反序的工具回执及其破损调用组。系统指令单独超限时拒绝。当前输入和待执行调用须单独保留。此处的消息成本不含完整请求开销，发送前仍须计量。正式会话和模型请求继续严格校验工具配对。
+
+参见[历史窗口](src/test/java/io/github/nondirectional/nonchain/agent/ContextWindowTest.java)、[压缩顺序](src/test/java/io/github/nondirectional/nonchain/agent/ContextCompactionTest.java)、[连续摘要与失败退出](src/test/java/io/github/nondirectional/nonchain/agent/IncrementalSummaryTest.java)、[撤权与取消](src/test/java/io/github/nondirectional/nonchain/agent/CompactionGuardTest.java)、[两个模型的声明变化](src/test/java/io/github/nondirectional/nonchain/agent/SummaryHandoffTest.java)、[并发隔离](src/test/java/io/github/nondirectional/nonchain/agent/CompactionIsolationTest.java)和[本地协议验证](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderCompactionTest.java)。
 
 ## 持久化交互
 
@@ -475,7 +513,7 @@ System.out.println(TranscriptCodec.decode(json).equals(transcript));
 | `CANCELLED` | 取消信号生效，后续步骤不再启动 |
 | `FAILED` | 会话读写、动态资料加载、预算配置与估算、外部操作记录或模型调用异常，外部操作结果未知，或模型未正常停止 |
 
-普通轮次结束且仍需继续时，只在第一轮收尾前追加一次收尾提示。调用配额包括收尾轮，和上下文 Token 预算分开计算。步数和调用配额同时耗尽时返回 `STEP_LIMIT_REACHED`。
+普通轮次结束且仍需继续时，只在第一轮收尾前追加一次收尾提示。调用配额包括收尾轮和实际摘要调用，和上下文 Token 预算分开计算。步数和调用配额同时耗尽时返回 `STEP_LIMIT_REACHED`。
 
 模型请求工具时，`step.toolResults()` 按原调用 ID 和顺序提供结构化结果，整组回填后才发送下一次请求。缺少授权时返回 `ToolResult.Denied` 与公开码 `TOOL_NOT_AVAILABLE`。成功的字符串直接回填，其他允许的业务值以 JSON 回填。
 

@@ -13,6 +13,8 @@ final class Run {
     final RunRequest request;
     final ContextProvider contextProvider;
     final boolean privateContext;
+    final ContextCompactor compactor;
+    ContextSelection selection = ContextSelection.FULL;
     ContextSnapshot context = ContextSnapshot.empty();
     Session session;
     final RunState state;
@@ -26,13 +28,14 @@ final class Run {
     }
 
     Run(AgentSpec spec, RunRequest request, Session session, Telemetry telemetry, Runnable releaseSlot) {
-        this(spec, request, session, telemetry, releaseSlot, null);
+        this(spec, request, session, telemetry, releaseSlot, null, null);
     }
 
     Run(AgentSpec spec, RunRequest request, Session session, Telemetry telemetry, Runnable releaseSlot,
-        ContextProvider contextProvider) {
+        ContextProvider contextProvider, ContextCompactor compactor) {
+        this.compactor = compactor;
         this.contextProvider = contextProvider;
-        privateContext = contextProvider != null || request.privateContext();
+        privateContext = compactor != null || contextProvider != null || request.privateContext();
         this.spec = spec;
         this.request = request;
         this.session = owned(SessionKey.of(spec, request), session);

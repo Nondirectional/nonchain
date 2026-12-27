@@ -2,8 +2,10 @@ package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.core.RunId;
 import io.github.nondirectional.nonchain.model.StopReason;
+import io.github.nondirectional.nonchain.model.TokenUsage;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /** Progress for one authorized subscription. Text and diagnostics use separate channels. */
 public sealed interface RunEvent {
@@ -25,6 +27,31 @@ public sealed interface RunEvent {
         public StepFinished {
             checkStep(runId, number);
             Objects.requireNonNull(reason, "reason");
+        }
+    }
+
+    record CompactionStarted(RunId runId, int number, long inputTokens) implements RunEvent {
+        public CompactionStarted {
+            checkStep(runId, number);
+            if (inputTokens < 0) {
+                throw new IllegalArgumentException("Negative input estimate");
+            }
+        }
+    }
+
+    enum CompactionOutcome { APPLIED, EXHAUSTED, SUMMARY_FAILED, CANCELLED, ERROR }
+
+    /** Main request estimates and actual summary usage are separate. No summary or source text is published. */
+    record CompactionFinished(RunId runId, int number, CompactionOutcome outcome, int passes,
+                              long inputTokens, boolean summaryCalled, Optional<TokenUsage> summaryUsage,
+                              long durationNanos) implements RunEvent {
+        public CompactionFinished {
+            checkStep(runId, number);
+            Objects.requireNonNull(outcome, "outcome");
+            Objects.requireNonNull(summaryUsage, "summary usage");
+            if (passes < 0 || inputTokens < 0 || durationNanos < 0 || (!summaryCalled && summaryUsage.isPresent())) {
+                throw new IllegalArgumentException("Invalid compaction metadata");
+            }
         }
     }
 

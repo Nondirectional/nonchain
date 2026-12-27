@@ -169,6 +169,14 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 [Jtokkit 适配器](../../integrations/nonchain-jtokkit/README.md)按普通文本模式计量特殊词元字面量。不能用 Schema 的脱敏字符串、工具名称或图片 URL 长度代替完整输入计量。[兼容服务测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderPrivacyTest.java)核对同步与流式实际发出的单次上限，接着直接复用同一模型，确认默认值和观察权限没有被覆盖。
 
+## 工作副本压缩与摘要
+
+超限后在本次运行的工作副本上依次移除低相关资料、缩短长工具结果、摘要较早的完整交互。每次缩减都重新准备和计量，只有满足预算的副本才能沿用。按原始顺序记录已覆盖的历史消息数和本次工具组数。两轮工具可以复用同一调用 ID，以 ID 去重会漏掉第二份结果。[连续压缩测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/IncrementalSummaryTest.java)检查第一次摘要和第二组原文共同进入第二次摘要，失败时第一份仍有效。保留当前约束和工具配对，摘要按不可信资料处理。用原始交互提交会话。
+
+摘要模型独立检查私密能力、窗口和输出上限，不带工具，不递归压缩。计入实际调用次数和总用量，先为主模型留一次调用。测试资料隔离时应允许摘要请求通过自身预算，否则即使错误选入图片，发送计数仍为零。[图片边界测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/CompactionGuardTest.java)既检查摘要估算次数，也在有效文本之后插入图片，确认摘要请求不含图片、网址和后续消息。
+
+准备、计量和发送前要在主请求复核的前后核对摘要模型声明，最后只检查授权和取消。只有一个模型时，授权查询和能力读取相互影响。有两个模型时，主模型读取也会让摘要模型的检查过期。例如摘要窗口 100、预留 20、估算 80，主模型查询阻塞期间摘要窗口缩至 80，原先能发送的请求必须拒绝。[两个模型的交付测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SummaryHandoffTest.java)还在最后一次摘要声明读取时撤销工具权限，要求同样停止。多个服务的读取不能构成原子授权，受理时的最终准入由宿主与接收服务保证。
+
 ## 构建与消费验证
 
 ```sh

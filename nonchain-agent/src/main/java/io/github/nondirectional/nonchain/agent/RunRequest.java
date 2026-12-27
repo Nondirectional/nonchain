@@ -75,7 +75,7 @@ public final class RunRequest {
         return cancellation;
     }
 
-    /** A hard bound on model calls in this run, including grace turns. Zero prevents all sends. */
+    /** A hard bound on model calls in this run, including summaries and grace turns. Zero prevents all sends. */
     public int modelCallBudget() {
         return modelCallBudget;
     }

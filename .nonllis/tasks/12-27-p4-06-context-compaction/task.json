@@ -1,0 +1,12 @@
+{
+  "name": "12-27-p4-06-context-compaction",
+  "title": "P4-06 按预算压缩工作上下文并保留完整交互",
+  "status": "in_progress",
+  "created_at": "2026-12-27",
+  "completed_at": null,
+  "branch": "main",
+  "parent": null,
+  "notes": "",
+  "tier": "large",
+  "tier_base": "large"
+}

@@ -43,7 +43,7 @@
 - [x] **P4-03** 记录有外部副作用的工具调用状态，验证下一轮超限或会话提交冲突时不会自动重复执行。 [外部操作与恢复测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecoveryTest.java)
 - [x] **P4-04** 分离[会话记录、工作上下文、运行状态和事件](#上下文会话与隐私)，验证动态资料每次运行加载一次且不重复写入历史。 [动态资料与隔离测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ContextProviderTest.java)
 - [x] **P4-05** 每轮按实际模型、可见消息和授权工具计算预算，验证恰好达限可以发送，超限请求零发送。 [预算测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/TokenBudgetTest.java)
-- [ ] **P4-06** 实现资料裁剪、工具结果精简和增量摘要，验证连续压缩后保留约束与工具配对，摘要失败可退出。
+- [x] **P4-06** 实现资料裁剪、工具结果精简和增量摘要，验证连续压缩后保留约束与工具配对，摘要失败可退出。 [连续压缩与回放测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/IncrementalSummaryTest.java)
 - [ ] **P4-07** 接入受限工作空间和长期记忆，验证同一用户可跨会话召回偏好，其他用户和其他租户均无法读写。
 
 ### P5 · 子代理与人工审批

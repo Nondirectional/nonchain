@@ -128,7 +128,7 @@ final class RunEngine {
             if (completed >= run.spec.maxSteps() + run.spec.graceTurns()) {
                 return state.finish(run.id, RunStatus.STEP_LIMIT_REACHED);
             }
-            if (completed >= run.request.modelCallBudget()) {
+            if (state.modelCalls() >= run.request.modelCallBudget()) {
                 return state.finish(run.id, RunStatus.BUDGET_EXCEEDED);
             }
             state.addSteering(run.control.beginStep());

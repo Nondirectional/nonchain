@@ -48,6 +48,10 @@ final class RunRecorder {
         return new TraceScope(store == null ? null : new TraceContext(id, number));
     }
 
+    Span compaction(int step) {
+        return new Span(ROOT, TraceSpan.Kind.COMPACTION, step, 0);
+    }
+
     Span model(int step) {
         return new Span(ROOT, TraceSpan.Kind.MODEL, step, 0);
     }
@@ -114,6 +118,24 @@ final class RunRecorder {
 
         void cancelled() {
             outcome = TraceSpan.Outcome.CANCELLED;
+        }
+
+        void compaction(long before, RunEvent.CompactionFinished done) {
+            outcome = switch (done.outcome()) {
+                case APPLIED -> TraceSpan.Outcome.OK;
+                case EXHAUSTED -> TraceSpan.Outcome.STOPPED;
+                case CANCELLED -> TraceSpan.Outcome.CANCELLED;
+                case SUMMARY_FAILED, ERROR -> TraceSpan.Outcome.ERROR;
+            };
+            metadata.put("outcome", done.outcome().name());
+            metadata.put("passes", done.passes());
+            metadata.put("beforeTokens", before);
+            metadata.put("afterTokens", done.inputTokens());
+            metadata.put("summaryCalled", done.summaryCalled());
+            done.summaryUsage().ifPresent(usage -> {
+                metadata.put("summaryInputTokens", usage.inputTokens());
+                metadata.put("summaryOutputTokens", usage.outputTokens());
+            });
         }
 
         void modelResponse(RunState state, int preparedMessageCount, ModelResponse response, boolean streaming) {

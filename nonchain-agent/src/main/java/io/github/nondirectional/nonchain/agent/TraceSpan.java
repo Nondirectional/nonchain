@@ -6,7 +6,7 @@ import java.util.Objects;
 /** A completed operation. IDs are local to one run. Position identifies a tool within its step. */
 public record TraceSpan(long id, long parentId, Kind kind, int step, int position, Outcome outcome,
                         long startedAtMillis, long durationNanos, Map<String, Object> attributes) {
-    public enum Kind { RUN, MODEL, TOOL }
+    public enum Kind { RUN, MODEL, TOOL, COMPACTION }
     public enum Outcome { OK, ERROR, DENIED, CANCELLED, STOPPED }
 
     public TraceSpan {
@@ -14,7 +14,7 @@ public record TraceSpan(long id, long parentId, Kind kind, int step, int positio
         Objects.requireNonNull(outcome, "outcome");
         boolean shape = switch (kind) {
             case RUN -> parentId == 0 && step == 0 && position == 0;
-            case MODEL -> parentId > 0 && step > 0 && position == 0;
+            case MODEL, COMPACTION -> parentId > 0 && step > 0 && position == 0;
             case TOOL -> parentId > 0 && step > 0 && position > 0;
         };
         if (!shape || id < 1 || parentId >= id || durationNanos < 0 || startedAtMillis < 0) {

@@ -37,25 +37,63 @@ final class RequestPlanner {
 
     record Prepared(ModelRequest input, Limits limits) {}
 
+    record Measurement(Prepared prepared, TokenEstimate estimate) {}
+
     /** Without a token budget, keep the existing preparation and event order. */
     Prepared preflight(Run run, ModelRequest original) {
         if (budget == null) {
             return null;
         }
-        var prepared = prepare(run, original);
+        original.throwIfCancelled();
+        run.skills.retainAuthorized(run, original);
+        var initial = measure(run, original, run.selection);
+        if (initial.estimate.fits()) {
+            return initial.prepared;
+        }
+        if (run.compactor == null) {
+            throw new TokenBudget.Stop();
+        }
+        var compression = new ContextCompression(run, initial);
+        var accepted = compression.reduce(budget, selection -> measure(run, original, selection),
+                new PrimaryChecks(run, initial.prepared));
+        // Validate the exact candidate again after CompactionFinished, before publishing ModelStarted.
+        validateCurrent(run, accepted);
+        return accepted;
+    }
+
+    /** A summary handoff needs the original authorization even after checking the other model. */
+    final class PrimaryChecks {
+        private final Run run;
+        private final Prepared primary;
+
+        private PrimaryChecks(Run run, Prepared primary) {
+            this.run = run;
+            this.primary = primary;
+        }
+
+        void validate() {
+            validateCurrent(run, primary);
+        }
+
+        void authorize() {
+            checkAccess(run, primary.input);
+        }
+    }
+
+    private Measurement measure(Run run, ModelRequest original, ContextSelection selection) {
+        var prepared = prepare(run, original, selection);
         var estimate = budget.measure(run.state.completedSteps() + 1, prepared.limits.window,
                 run.spec.model(), prepared.limits.config, prepared.input, run.request.streaming());
         validateCurrent(run, prepared);
         run.state.measured(estimate);
-        if (!estimate.fits()) {
-            throw new TokenBudget.Stop();
-        }
-        return prepared;
+        return new Measurement(prepared, estimate);
     }
 
     ModelRequest forDispatch(Run run, ModelRequest original, Prepared measured) {
         if (measured == null) {
-            return prepare(run, original).input;
+            original.throwIfCancelled();
+            run.skills.retainAuthorized(run, original);
+            return prepare(run, original, ContextSelection.FULL).input;
         }
         // ModelStarted listeners can change authorization or the model after estimation.
         validateCurrent(run, measured);
@@ -101,14 +139,13 @@ final class RequestPlanner {
     }
 
     /** Both the initial request and the adapter's normalized input must fit the advertised capabilities. */
-    private Prepared prepare(Run run, ModelRequest original) {
+    private Prepared prepare(Run run, ModelRequest original, ContextSelection selection) {
         original.throwIfCancelled();
-        run.skills.retainAuthorized(run, original);
         var before = confirmAccess(run, original, readLimits(run));
         boolean streaming = run.request.streaming();
         var feature = ModelCapabilities.Feature.MULTIPLE_SYSTEM_MESSAGES;
         boolean multiple = before.config.capabilities().supports(feature) && before.published.supports(feature);
-        var context = ContextAssembler.assemble(run, original, multiple);
+        var context = ContextAssembler.assemble(run, original, multiple, selection);
         var builder = original.toBuilder().messages(context.messages());
         if (budget != null) {
             builder.maxOutputTokens(before.window.maxOutputTokens());
@@ -125,7 +162,7 @@ final class RequestPlanner {
                 || !actions(prepared).equals(actions(request))) {
             throw new IllegalStateException("Model preparation changed the request scope");
         }
-        if (run.contextProvider != null) {
+        if (run.contextProvider != null || run.compactor != null) {
             context.checkPrivateInput(prepared.messages());
         }
         if (budget != null && !Objects.equals(request.maxOutputTokens(), prepared.maxOutputTokens())) {
@@ -159,11 +196,15 @@ final class RequestPlanner {
         var available = budget == null ? published.contextWindow()
                 : TokenBudget.contextWindow(config.capabilities(), published);
         run.state.contextWindow(available);
-        var window = budget == null ? null : budget.window(config, published, available);
-        return new Limits(config, published, window);
+        return new Limits(config, published, budget == null ? null : budget.window(config, published, available));
     }
 
-    private record Limits(ModelConfig config, ModelCapabilities published, TokenBudget.Window window) {
+    record Limits(ModelConfig config, ModelCapabilities published, TokenBudget.Window window) {
+        static Limits of(ModelConfig config, ModelCapabilities published, TokenBudget budget) {
+            var available = TokenBudget.contextWindow(config.capabilities(), published);
+            return new Limits(config, published, budget.window(config, published, available));
+        }
+
         void require(ModelCapabilities.Feature feature) {
             config.capabilities().require(feature);
             published.require(feature);

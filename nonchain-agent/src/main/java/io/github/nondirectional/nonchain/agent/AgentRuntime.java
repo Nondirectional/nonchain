@@ -18,6 +18,7 @@ public final class AgentRuntime implements AutoCloseable {
     private final RunEngine engine;
     private final Telemetry telemetry;
     private final ContextProvider contextProvider;
+    private final ContextCompactor compactor;
     private final Executor executor;
     private final Semaphore asyncSlots;
     private volatile boolean closed;
@@ -28,6 +29,7 @@ public final class AgentRuntime implements AutoCloseable {
         engine = new RunEngine(tools, builder.diagnostics, builder.sessions, builder.tokenBudget);
         telemetry = builder.telemetry;
         contextProvider = builder.contextProvider;
+        compactor = builder.compactor;
         executor = builder.executor;
         asyncSlots = new Semaphore(builder.maxConcurrentAsyncRuns);
     }
@@ -100,7 +102,7 @@ public final class AgentRuntime implements AutoCloseable {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(request, "request");
         return new Run(spec, request, Session.empty(SessionKey.of(spec, request)), telemetry, releaseSlot,
-                contextProvider);
+                contextProvider, compactor);
     }
 
     public static final class Builder {
@@ -108,6 +110,7 @@ public final class AgentRuntime implements AutoCloseable {
         private SessionStore sessions;
         private ContextProvider contextProvider;
         private TokenBudget tokenBudget;
+        private ContextCompactor compactor;
         private ToolEffectRecorder effectRecorder = (owner, effect) -> {};
         private Telemetry telemetry = Telemetry.off();
         private Executor executor = command -> Thread.ofVirtual().inheritInheritableThreadLocals(false).start(command);
@@ -201,6 +204,12 @@ public final class AgentRuntime implements AutoCloseable {
             return this;
         }
 
+        /** Compress only over-budget working copies. All runs on this runtime become private. */
+        public Builder contextCompactor(ContextCompactor value) {
+            compactor = Objects.requireNonNull(value, "context compactor");
+            return this;
+        }
+
         public Builder telemetry(Telemetry value) {
             telemetry = Objects.requireNonNull(value, "telemetry");
             return this;
@@ -213,6 +222,9 @@ public final class AgentRuntime implements AutoCloseable {
         }
 
         public AgentRuntime build() {
+            if (compactor != null && tokenBudget == null) {
+                throw new IllegalStateException("Context compaction requires a token budget");
+            }
             return new AgentRuntime(this);
         }
     }
