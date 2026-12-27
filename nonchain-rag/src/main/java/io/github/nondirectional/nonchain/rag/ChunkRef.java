@@ -11,6 +11,11 @@ public record ChunkRef(DocumentVersion document, int chunkIndex) {
         }
     }
 
+    /** A stable filter value. Possessing an ID never grants access to a scope. */
+    public String id() {
+        return document.id() + "." + chunkIndex;
+    }
+
     public KnowledgeScope scope() {
         return document.scope();
     }

@@ -58,8 +58,15 @@ public final class InMemoryKnowledgeStore implements RecallBackend {
 
     @Override
     public Recall recall(SearchQuery query, RetrievalWindows windows) {
+        Objects.requireNonNull(windows, "windows");
+        if (!query.includes(scope)) {
+            return new Recall(List.of(), List.of());
+        }
         List<IndexedDocument> snapshot;
         synchronized (this) {
+            if (query.hasVector() && dimensions != 0 && query.embedding().dimensions() != dimensions) {
+                throw new IllegalArgumentException("Query and index have different vector dimensions");
+            }
             snapshot = List.copyOf(documents.values());
         }
         return InMemoryRecall.rank(snapshot, query, windows);

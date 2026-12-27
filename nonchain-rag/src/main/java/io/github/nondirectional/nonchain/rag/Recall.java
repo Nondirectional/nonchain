@@ -24,7 +24,8 @@ public record Recall(List<SearchResult> vectors, List<SearchResult> keywords) {
         }
     }
 
-    Recall limit(RetrievalWindows windows) {
+    /** Apply per-lane windows only after all raw sources have been checked together. */
+    public Recall limit(RetrievalWindows windows) {
         if (vectors.size() <= windows.vectorWindow() && keywords.size() <= windows.keywordWindow()) {
             return this;
         }

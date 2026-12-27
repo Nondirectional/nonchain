@@ -83,3 +83,27 @@ if (neighbors.chunks().size() != 2 || neighbors.hasNext()) throw new AssertionEr
 - 以完整 `ChunkRef` 合并，同分时按首次出现顺序，词项路在先。只在融合后取候选。重排保留服务返回的顺序，跳过越界或重复下标，未返回的下标不补齐。最后才取 `topK`。无候选时跳过评分，后端异常直接报告给调用方。参见[排序测试](src/test/java/io/github/nondirectional/nonchain/rag/RetrieverTest.java)与[HTTP 下标映射](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/RerankMappingTest.java)。
 - 业务响应默认只有排序结果，`diagnostics(true)` 附加耗时、配置上限、实际数量、融合位置和固定的路径名称。`trace(consumer)` 独立接收同类统计，接收器的非致命异常不改变结果，虚拟机错误和线程终止继续传播。两者均不发送查询、片段属性或正文。向量模型和评分服务会收到业务文本，宿主应选择已获相应数据使用权限的端点。
 - `store.expand` 只在原范围、文档和版本内取相邻段落。请求中的两个数字分别是中心前、后的段数。传入第四个参数 `false` 可排除中心。中心必须存在。实际结果按原序返回，前后标志指窗口外是否还有片段。
+
+## 选择检索方式和范围
+
+用 `search` 传入已经准备好的查询。只有文本时走 BM25，只有向量时走 KNN，二者都有时才融合。此入口不会调用向量模型。提供向量时，调用方应选择与入库相同的模型。重排需要查询文本。
+
+```java
+var scope = new KnowledgeScope("acme", "policies");
+var index = KnowledgeIndex.builder().store(new InMemoryKnowledgeStore(scope))
+    .embeddings((texts, token) -> texts.stream().map(t -> Embedding.of(1, 0)).toList())
+    .build();
+var refs = index.upsertEntries("guide", "1", List.of(
+    new IndexEntry("访客在前台登记", Map.of("page", 2)),
+    new IndexEntry("访客须佩戴证件", Map.of("page", 3))));
+var filter = MetadataFilter.condition("page", MetadataFilter.Operator.GTE, 3);
+var query = SearchQuery.builder().text("访客").knowledgeBaseIds(List.of("policies"))
+    .documentIds(List.of("guide")).chunkIds(List.of(refs.getLast().id()))
+    .metadataFilter(filter).build();
+var matches = index.retriever().search(query).results();
+if (matches.size() != 1 || !refs.getLast().equals(matches.getFirst().ref())) throw new AssertionError();
+```
+
+查询的知识库、文档、片段列表各自取并集，列表之间以及与宿主授权、字段条件之间取交集。空列表只清除这一项附加限制。`ChunkRef.id()` 绑定范围、文档、版本和位置。文档 ID 可匹配多个版本。只有授权的存储视图能访问相应的片段。
+
+`MetadataFilter.condition(key, operator, value)` 支持 `EQ`、`NE`、`GT`、`GTE`、`LT`、`LTE`、`IN` 和 `EXISTS`。集合使用非空的 `List`，存在判断的值传 `null`。缺失的字段满足 `NE`。数字按各自十进制字符串的数值比较，字符串按 UTF-8 无符号字节排序，布尔值只参与相等、非等、存在和集合判断。用 `and(list)`、`or(list)` 和 `not(filter)` 组合，最多 32 层、1024 项，集合按元素计数，组合节点也计数。与[Elasticsearch 适配器](../integrations/nonchain-elasticsearch/README.md)共享这套查询语义。

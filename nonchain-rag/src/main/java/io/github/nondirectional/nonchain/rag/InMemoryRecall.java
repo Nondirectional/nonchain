@@ -22,10 +22,13 @@ final class InMemoryRecall {
     private InMemoryRecall() {}
 
     static Recall rank(List<IndexedDocument> documents, SearchQuery query, RetrievalWindows windows) {
-        var chunks = documents.stream().flatMap(document -> document.chunks().stream()).toList();
-        var vectors = chunks.stream().map(chunk -> hit(chunk, cosine(chunk.embedding(), query.embedding())))
-                .sorted(BEST_FIRST).limit(windows.vectorWindow()).toList();
-        return new Recall(vectors, bm25(chunks, query.text(), windows.keywordWindow()));
+        var chunks = documents.stream().flatMap(document -> document.chunks().stream())
+                .filter(chunk -> query.matches(chunk.ref(), chunk.entry())).toList();
+        List<SearchResult> vectors = query.hasVector()
+                ? chunks.stream().map(chunk -> hit(chunk, cosine(chunk.embedding(), query.embedding())))
+                        .sorted(BEST_FIRST).limit(windows.vectorWindow()).toList()
+                : List.of();
+        return new Recall(vectors, query.hasText() ? bm25(chunks, query.text(), windows.keywordWindow()) : List.of());
     }
 
     private static SearchResult hit(IndexedChunk chunk, double score) {
@@ -33,9 +36,6 @@ final class InMemoryRecall {
     }
 
     private static double cosine(Embedding left, Embedding right) {
-        if (left.dimensions() != right.dimensions()) {
-            throw new IllegalArgumentException("Query and index have different vector dimensions");
-        }
         double dot = 0;
         double normA = 0;
         double normB = 0;

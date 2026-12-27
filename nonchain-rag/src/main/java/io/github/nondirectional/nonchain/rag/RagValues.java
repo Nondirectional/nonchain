@@ -18,4 +18,13 @@ final class RagValues {
             throw new IllegalArgumentException("Malformed Unicode");
         }
     }
+
+    static void requireScalar(Object value) {
+        if (value instanceof String string) {
+            requireUnicode(string);
+        } else if (!(value instanceof Boolean || value instanceof Integer || value instanceof Long
+                || value instanceof Double number && Double.isFinite(number))) {
+            throw new IllegalArgumentException("Unsupported metadata value");
+        }
+    }
 }

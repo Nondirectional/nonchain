@@ -12,13 +12,7 @@ public record IndexEntry(String text, Map<String, Object> metadata) {
         metadata = Map.copyOf(metadata);
         for (var field : metadata.entrySet()) {
             RagValues.requireText(field.getKey(), "metadata key");
-            var value = field.getValue();
-            if (value instanceof String string) {
-                RagValues.requireUnicode(string);
-            } else if (!(value instanceof Boolean || value instanceof Integer || value instanceof Long
-                    || value instanceof Double number && Double.isFinite(number))) {
-                throw new IllegalArgumentException("Unsupported metadata value");
-            }
+            RagValues.requireScalar(field.getValue());
         }
     }
 

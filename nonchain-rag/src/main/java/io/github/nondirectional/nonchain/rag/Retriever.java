@@ -34,6 +34,16 @@ public final class Retriever {
         return search(query, options, start);
     }
 
+    /** Uses exactly the supplied text and/or vector, without invoking the embedding model. */
+    public RetrievalResponse search(SearchQuery query) {
+        return search(query, RetrievalOptions.builder().build());
+    }
+
+    public RetrievalResponse search(SearchQuery query, RetrievalOptions options) {
+        return search(Objects.requireNonNull(query, "query"), Objects.requireNonNull(options, "options"),
+                System.nanoTime());
+    }
+
     private void requireScope() {
         if (!scope.equals(backend.scope())) {
             throw new IllegalStateException("Storage scope changed");
@@ -43,14 +53,24 @@ public final class Retriever {
     private RetrievalResponse search(SearchQuery query, RetrievalOptions options, long start) {
         requireScope();
         var windows = options.windows();
-        var raw = backend.recall(query, windows);
+        if (!query.hasText() && options.reranker().isPresent()) {
+            throw new IllegalArgumentException("Reranking requires a text query");
+        }
+        var raw = query.includes(scope) ? backend.recall(query, windows) : new Recall(List.of(), List.of());
         requireScope();
-        checkScope(raw.vectors());
-        checkScope(raw.keywords());
+        if (!query.hasText() && !raw.keywords().isEmpty() || !query.hasVector() && !raw.vectors().isEmpty()) {
+            throw new IllegalStateException("Unexpected recall lane");
+        }
+        checkSources(raw.vectors(), query);
+        checkSources(raw.keywords(), query);
         var recall = raw.limit(windows);
         var vectors = recall.vectors();
         var keywords = recall.keywords();
-        var fused = options.fusion().fuse(recall);
+        var fused = switch (query.mode()) {
+            case HYBRID -> options.fusion().fuse(recall);
+            case KNN -> vectors;
+            case BM25 -> keywords;
+        };
         var candidates = first(fused, windows.candidateCount());
         var ranked = options.reranker().map(r -> r.rerank(query.text(), candidates)).orElse(candidates);
         var results = first(ranked, windows.topK());
@@ -63,15 +83,19 @@ public final class Retriever {
             matched.add("keyword");
         }
         long tookMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-        var data = new RetrievalDiagnostics(windows, RetrievalDiagnostics.FusionLocation.CLIENT,
-                vectors.size(), keywords.size(), candidates.size(), results.size(), tookMs,
-                List.of("scope"), matched);
+        var location = query.mode() == RetrievalMode.HYBRID
+                ? RetrievalDiagnostics.FusionLocation.CLIENT : RetrievalDiagnostics.FusionLocation.NONE;
+        var data = new RetrievalDiagnostics(windows, location, vectors.size(), keywords.size(), candidates.size(),
+                results.size(), tookMs, query.appliedFilters(), matched);
         return options.finish(results, data);
     }
 
-    private void checkScope(List<SearchResult> hits) {
+    private void checkSources(List<SearchResult> hits, SearchQuery query) {
         for (var hit : hits) {
             scope.require(hit.ref().document());
+            if (!query.matches(hit.ref(), hit.entry())) {
+                throw new IllegalStateException("Storage returned a source outside the query restrictions");
+            }
         }
     }
 

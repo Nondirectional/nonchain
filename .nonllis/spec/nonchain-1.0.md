@@ -247,6 +247,16 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 诊断与遥测分开启用，只交付统计和固定名称。遥测回调处隔离非致命错误，避免监听器的断言错误吞掉业务结果。只捕获 `RuntimeException` 会漏掉该路径。负向测试应在回调中计数并在调用结束后断言，防止回调内的 `fail()` 也被隔离。
 
+## 检索过滤与 Elasticsearch
+
+把租户和知识库绑定到宿主认证的存储视图。调用方提供的 ID 和字段条件只能缩小范围，片段属性中的 `tenant` 或 `kb` 只是数据。先取前一名再过滤会丢失本应入选的第二名。应在两路查询内分别限制范围、文档、片段与字段，再复核返回的实际来源。用[同一物理索引的多范围测试](../../integrations/nonchain-elasticsearch/src/test/java/io/github/nondirectional/nonchain/elasticsearch/ElasticsearchIT.java)确认完全不匹配时评分调用为零。
+
+按最佳片段选出 N 个父版本、每版取 N 个片段时，返回给客户端的内容可能超过 N 段。先用 `new Recall(vectors, keywords)` 检查两路完整来源，再调用 `limit(windows)`。否则向量路第 3 名与词项路第 1 名引用相同、正文不同，窗口设为 2 时会漏检。显式排序后内层 `_score` 可能为空，分值读 `sort[0]`，校验片段位置、文档版本、总数与分片状态。参见[响应完整性测试](../../integrations/nonchain-elasticsearch/src/test/java/io/github/nondirectional/nonchain/elasticsearch/ElasticsearchRecallTest.java)。
+
+有限且非零的浮点向量也可能在后端求模时溢出或下溢。应对写入和查询向量都以双精度求模，使用单位向量评分，另存未经改变的原数组。用 `Float.MIN_VALUE` 和 `Float.MAX_VALUE` 同时测试回读与检索。元数据数值范围比较不能先转双精度，`9007199254740993L` 必须大于 `9007199254740992.0`。用[数字排序对照](../../integrations/nonchain-elasticsearch/src/test/java/io/github/nondirectional/nonchain/elasticsearch/NumericKeyTest.java)与真实服务的字段真值表共同复核。
+
+JDK 21 的 `HttpRequest.timeout` 可能在收到响应头后停止计时。只让测试服务器延迟响应头，无法发现正文停顿造成的无限等待。对完整响应的异步结果设置时限，超时和中断都取消请求。用上述回环测试先发送首字节再等待闩锁，验证客户端在放行余下正文前就能超时并关闭，评分和成功遥测都未调用。写入大小上限也应覆盖读取端限制，不能以节点接受请求作为能够回读的依据。
+
 ## 构建与消费验证
 
 ```sh
