@@ -212,7 +212,7 @@ result.failure().ifPresentOrElse(
     () -> ui.show(result.state().status()));
 ```
 
-- **预期结果**　2 个问题走 `check → hold`，得到“待修复”。0 个问题走 `check → ready`，得到“可发布”。两条路径刚好两步，均正常结束，首个节点的快照仍是“待检查”。
+- **预期结果**　2 个问题走 `check → hold`，得到“待修复”。0 个问题走 `check → ready`，得到“可发布”。两条路径刚好两步，均正常结束，首个节点的快照仍是“待检查”。参见[可运行示例和快照策略](../../nonchain-workflow/README.md)。
 - **失败边界**　输入 `-1` 时可从结果定位运行 ID 和 `check`，后续节点不执行。把上限改为 1 后输入 2，错误指向尚未执行的 `hold`，执行记录只有 `check`。
 
 ## 10 文档入库与 RAG 问答

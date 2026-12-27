@@ -55,7 +55,7 @@
 
 ### P6 · 工作流、文档、检索与存储
 
-- [ ] **P6-01** 迁移[类型安全的工作流](#工作流与-rag)，验证条件路由、快照隔离、失败事件和恰好达到步数上限的行为。
+- [x] **P6-01** 迁移[类型安全的工作流](#工作流与-rag)，验证条件路由、快照隔离、失败事件和恰好达到步数上限的行为。 [评审分流](../../nonchain-workflow/README.md) · [步数边界](../../nonchain-workflow/src/test/java/io/github/nondirectional/nonchain/workflow/StepLimitTest.java) · [快照](../../nonchain-workflow/src/test/java/io/github/nondirectional/nonchain/workflow/StateSnapshotTest.java)
 - [ ] **P6-02** 迁移文档解析、OCR、清洗和切分，使用原有样例验证正文顺序、来源与片段位置。
 - [ ] **P6-03** 串联文档入库与向量化，验证同一版本重复导入不会新增重复片段。
 - [ ] **P6-04** 拆分召回、融合、重排序和最终截断，验证初排第 4 名可以经重排进入前 3 名。

@@ -215,6 +215,14 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 待决计数覆盖同一父运行及其子运行，在清理时归还。人工拒绝只拒绝该项，已确认失去必需的委派权限要通知同一运行和后代退出审批。早期实现只等待成功回调，遗漏了执行器拒绝调度时单独失败的从属阶段。转发异常还可能触发宿主的异常文本方法，单参数 `anyOf` 也可能继承宿主覆写的阻塞方法。用 `handle` 收敛渠道异常，仅读取从属阶段的完成状态和成功结果。可中断的限时等待由框架负责，渠道自身的 `InterruptedException` 只导致本项 `TOOL_AUTH_ERROR`。迟到回调不得捕获运行或请求，审批内容与渠道故障详情不得进入事件或 Trace。用[渠道回归测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolApprovalTest.java)对照真实中断、渠道中断、回调调度失败和异常文本再次抛错。
 
+## 工作流的步骤、快照与录制
+
+`Workflow<S>` 只依赖 core，定义可以复用，每次运行独立生成运行 ID、步数、历史和录制数据。成功返回有效状态后先记入执行记录和历史，再执行路由。路由失败仍须保留这一步。例如上限为 2 的评审分流执行 `check → hold` 后直接结束，不能在第二步返回时判超限。仅当准备启动下一节点时检查上限。待执行节点只出现在失败定位中，不追加节点开始事件、完成记录或 Trace 节点。参见[步数回归](../../nonchain-workflow/src/test/java/io/github/nondirectional/nonchain/workflow/StepLimitTest.java)。
+
+默认状态应当完全不可变。记录中的列表、数组仍可修改，宿主应为这类状态配置独立的业务快照。例如 `List<String>` 可用 `snapshot(ArrayList::new)`，嵌套列表还需复制内部成员。历史、每位订阅者、授权的节点输入输出必须分开取样。某次事件取样失败时只发元数据，历史取样失败则停止并保留已完成的步骤。早期只清理脱敏策略自身的失败，遗漏了后续历史取样失败时暂存的旧状态。交付 Trace 前应统一检查并清除整次录制的状态内容。参见[可变成员和共享引用](../../nonchain-workflow/src/test/java/io/github/nondirectional/nonchain/workflow/StateSnapshotTest.java)与[录制失败和嵌套作用域](../../nonchain-workflow/src/test/java/io/github/nondirectional/nonchain/workflow/WorkflowTraceTest.java)。
+
+公开异常信息按运行 ID、节点和错误分类定位。原异常仅交给可信诊断，避免将异常正文写入失败事件或 Trace。`Error` 清理作用域后原样抛出。只有启用录制的业务节点和路由暴露当前标识，嵌套运行关闭录制也须遮蔽外层标识，退出时恢复。录制状态要求每次运行显式允许并配置脱敏策略。用[错误与诊断测试](../../nonchain-workflow/src/test/java/io/github/nondirectional/nonchain/workflow/WorkflowFailureTest.java)对照同一原异常、失败结果和节点 Trace。
+
 ## 构建与消费验证
 
 ```sh
