@@ -30,6 +30,11 @@
   <dependencies>
     <dependency>
       <groupId>io.github.nondirectional</groupId>
+      <artifactId>nonchain-rag</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.github.nondirectional</groupId>
       <artifactId>nonchain-document</artifactId>
       <scope>test</scope>
     </dependency>

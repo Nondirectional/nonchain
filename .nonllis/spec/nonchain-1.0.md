@@ -233,6 +233,12 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 单一元素中继续切分原文时累加 `partOffset`。生成文字与来源段没有逐字对应关系，即便再次切分也只保留原来源段的 `segmentOffset`。例如首级按 4 切分，模型再按 2 接收，第三段起点为 4。不能把子段的 0 当成原文位置。跨多个无坐标元素合并时保留首末元素范围，省略单一元素和精确偏移。参见[组合切分](../../nonchain-document/src/test/java/io/github/nondirectional/nonchain/document/CompositeDocumentSplitterTest.java)与[模型生成和回退](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ModelDocumentSplitterTest.java)。
 
+## 版本化入库
+
+宿主先按授权绑定 `KnowledgeScope`，仅把该范围的存储视图交给索引。租户、知识库、文档 ID、版本和从零开始的序号共同组成引用。不能用正文散列去重，同一段说明可能同时出现在文档开头和结尾。也不要用冒号拼接字段，`a:b` 加 `c` 与 `a` 加 `b:c` 的边界会消失。使用结构化的 `DocumentVersion` 和 `ChunkRef`。标识、正文与字段名均须非空白，附加字段的字符串值允许空白。参见[来源与快照测试](../../nonchain-rag/src/test/java/io/github/nondirectional/nonchain/rag/IndexedDocumentTest.java)。
+
+在读取存储前固定全部输入，按原顺序批量向量化。若每批成功就写入，第二批缺项时读者会见到不完整版本。全部批次通过个数、维度与非零检查后，调用一次 `putIfAbsent` 发布整版。提交回执丢失时可用同一版本重试。并发计算允许产生不同向量，索引先核对存储返回的键。键错误属于存储契约异常，抛出 `IllegalStateException`。同一键下原文、顺序或字段不同才抛出 `VersionConflictException`，提示调用方使用新版本。用[故障重试](../../nonchain-rag/src/test/java/io/github/nondirectional/nonchain/rag/KnowledgeIndexTest.java)和[同步写入](../../nonchain-rag/src/test/java/io/github/nondirectional/nonchain/rag/ConcurrentIndexTest.java)检查批次间不可见、唯一赢家与回执丢失。
+
 ## 构建与消费验证
 
 ```sh
