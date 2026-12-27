@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 27
+- **Total Sessions**: 28
 - **Last Active**: 2026-12-27
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~503 | Active |
+| `journal-1.md` | ~518 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 28 | 2026-12-27 | P4-06 按预算压缩工作上下文并保留完整交互 | `12cf07cc23d304ffd7f6f4600d45ad46f1f8d07a` | `main` |
 | 27 | 2026-12-27 | P4-05 对归一化模型输入、工具和预留输出执行逐轮预算 | `d5cd70022f87f578b99e0a67655ce9044251df4e` | `main` |
 | 26 | 2026-12-26 | P4-04 分离真实交互与每轮上下文，动态资料每次运行只读一次 | `94830a5aedf8ecfedce898897dacb2d27cc051db` | `main` |
 | 25 | 2026-12-26 | P4-03 保留外部工具操作状态与幂等标识 | `8bd3e06bfbf3fe78f016c9734cdaab2d785b5fbc` | `main` |
