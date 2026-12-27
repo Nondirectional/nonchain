@@ -1,79 +1,18 @@
-# 混合检索
+# 混合检索与重排
 
-`HybridRetriever` 是对 Elasticsearch 原生 retriever 混合检索的包装。第一版默认使用 `RRF`，同时在请求模型中预留 `LINEAR` 扩展位。
+`SearchQuery` 同时带有文本和查询向量时，`search` 从两路取候选。希望由应用的向量模型生成向量时，改用 `retrieve(question, options)`。向量空间须与入库时一致。
 
-## 设计原则
+## 一次查询的顺序
 
-- 混合检索优先在 Elasticsearch 内部执行，不再在 Java 客户端手工做双路融合
-- `content` 字段固定使用 `ik_smart`
-- 过滤统一通过 Elasticsearch `filter` 语义下推
-- 结果默认精简，`debug/trace` 时返回顶层诊断信息
+1. 在同一授权范围内分别进行词项和向量召回。Elasticsearch 端用 `match` 查正文，用 `script_score` 计算余弦相似度加 1。后者是精确扫描，需要评估索引规模和查询负载。
+2. 每路按自己的窗口取回结果。默认两路各 50 条。客户端核对完整的 `ChunkRef`，按租户、知识库、文档、版本和片段序号合并同一片段。
+3. Java 客户端默认按各路的 `权重 / (60 + 排名)` 累加，排名从 1 开始。也可选择 `FusionStrategy.LINEAR`。先融合，再按 `candidateCount` 取候选。
+4. 候选可交给获准接收这些文本的重排器。按评分响应的批次下标关联原始片段，最后用 `topK` 截断。默认候选数为 10，最终条数为 3。
 
-## 请求模型
+[重排示例](../../nonchain-rag/README.md#召回融合和重排)把初排第 4 名送入前三。若过早截取 3 条，重排器就没有机会选择第 4 名。
 
-混合检索复用统一 `SearchRequest`：
+## 部署限制
 
-```java
-SearchRequest request = SearchRequest.builder()
-        .queryText("Java 编程语言和框架")
-        .queryEmbedding(queryVec)
-        .size(5)
-        .rankWindowSize(50)
-        .numCandidates(100)
-        .addKnowledgeBaseId("kb-hybrid-demo")
-        .debug(true)
-        .build();
-```
+每路窗口 N 最大为 1000，可能取回至多 N² 个片段。先从小窗口验证召回质量。两路是独立请求，期间新增的版本可能只出现在一路。任一路失败都应报告故障。结果为空时，完整的无命中与超时、分片异常要分开处理。
 
-默认参数：
-
-- `size = 10`
-- `rankWindowSize = max(50, size * 5)`
-- `numCandidates = max(100, rankWindowSize * 2)`
-- `fusionStrategy = RRF`
-
-## API
-
-```java
-HybridRetriever hybrid = HybridRetriever.builder(esClient)
-        .indexName("knowledge_chunks")
-        .build();
-
-RetrievalResponse response = hybrid.search(request);
-```
-
-`HybridRetriever` 要求同时提供 `queryText` 和 `queryEmbedding`。如果你希望使用自动降级语义，请直接调用 `ElasticsearchKnowledgeStore.search(SearchRequest)`。
-
-## 返回值
-
-默认情况下：
-
-- `response.results()` 返回最终排序后的 `SearchResult`
-- `SearchResult.score()` 是 Elasticsearch 返回的最终分数
-
-当 `debug=true` 或 `trace=true` 时：
-
-- `response.debugInfo().mode()` = `HYBRID`
-- `response.debugInfo().fusionStrategy()` = `RRF` 或 `LINEAR`
-- `response.debugInfo().matchedRetrievers()` 会包含 `rrf/linear`、`standard`、`knn`
-
-## 完整示例
-
-```java
-ElasticsearchKnowledgeStore store = ElasticsearchKnowledgeStore.builder(esClient, 1024)
-        .build();
-
-HybridRetriever hybrid = store.createHybridRetriever();
-
-RetrievalResponse response = hybrid.search(SearchRequest.builder()
-        .queryText("Java 编程语言和框架")
-        .queryEmbedding(queryVec)
-        .size(5)
-        .addKnowledgeBaseId("kb-hybrid-demo")
-        .debug(true)
-        .build());
-
-for (SearchResult result : response.results()) {
-    System.out.printf("[%.4f] %s%n", result.score(), result.content());
-}
-```
+`diagnostics(true)` 可查看窗口大小、候选数量和耗时，遥测单独启用。部署参数与实际测试入口见[查询与部署边界](../../integrations/nonchain-elasticsearch/README.md#查询与部署边界)。

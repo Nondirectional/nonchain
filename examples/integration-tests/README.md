@@ -14,6 +14,16 @@ bash integrations/nonchain-jdbc/test-jdbc.sh
 
 缓存和镜像齐全时可给两条命令加 `-o`。真实数据库脚本固定本机套接字，随机分配回环端口，只停止自己创建的容器。无需提供数据库账号或模型密钥。模型在进程内按测试输入回答，邮件工具只向测试列表写入记录。
 
+## 核对旧数据和输出通道
+
+在仓库根目录另行运行以下两个测试。它们只用合成输入和进程内存储。
+
+```sh
+mvn -pl :integration-tests -am -Dtest=LegacyDataMigrationTest,AgentOutputChannelsTest -Dsurefire.failIfNoSpecifiedTests=false clean test
+```
+
+[迁移用例](src/test/java/io/github/nondirectional/nonchain/examples/LegacyDataMigrationTest.java)覆盖旧消息可见性、来源和目标绑定、完整工具组、竞争写入和回执不明。实施前请看[旧数据处理](../../docs/migrations/upgrade-1.0.md#验证旧消息导入)。[输出通道用例](src/test/java/io/github/nondirectional/nonchain/examples/AgentOutputChannelsTest.java)逐一验证 `run`、`start`、正文和思考监听器的八种组合。
+
 ## 检查哪些结果
 
 [测试宿主](src/test/java/io/github/nondirectional/nonchain/examples/PersonalHost.java)为每组场景生成独立租户，交叉运行同步和流式模型、关闭 Trace 和仅录制元数据四种配置。每次运行都核对事件的运行 ID、唯一终态、授权输出、累计用量和重开后的 Trace 可见范围。合成的敏感内容带 `secret-` 标记。模型上报用量和发送前的输入估算使用不同的计量，缺失实际报告时总用量保持未知。

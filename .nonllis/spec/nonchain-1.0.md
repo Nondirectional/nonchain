@@ -73,7 +73,7 @@ for (var entry : source.entrySet()) {
 
 ## 事件、录制与取消
 
-可回放的进度只含运行 ID、序号和状态。正文、思考、界面通知各走专有接收者。默认遥测只保存元数据，正文录制同时要求宿主提供脱敏策略、请求明确允许且运行非私密。模型准备阶段可能把指令并入用户消息。按准备后的角色录制会把系统指令当成用户文本交给策略。脱敏必须按原始消息的角色进行，实际消息数按准备结果统计。用[隐私测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/RunPrivacyTest.java)验证只准录制用户输入时，合并角色后仍不保存指令，工具参数和结果只在动作成功时交给策略，思考内容始终排除。
+可回放的 `RunEvent` 只交付进度和终态所需的元数据，例如运行 ID、步骤、动作位置、拒绝码和压缩计量。正文、思考、界面通知各走专有接收者。Trace 默认关闭。显式配置 `Telemetry.metadata(store)` 时只保存元数据。正文录制同时要求宿主提供脱敏策略、请求明确允许且运行非私密。模型准备阶段可能把指令并入用户消息。按准备后的角色录制会把系统指令当成用户文本交给策略。脱敏必须按原始消息的角色进行，实际消息数按准备结果统计。用[隐私测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/RunPrivacyTest.java)验证只准录制用户输入时，合并角色后仍不保存指令，工具参数和结果只在动作成功时交给策略，思考内容始终排除。
 
 追踪作用域覆盖诊断、存储、终态交付。跨线程的工具准入和跨运行回放也可能触发宿主代码，读取取消信号或调用监听器前要隐藏其他运行的标识，退出时恢复原作用域。用[嵌套与回放测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/TraceScopesTest.java)和[跨线程测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolTraceTest.java)在已有外层运行时验证，单独检查空闲线程无法发现泄漏。
 
@@ -292,6 +292,14 @@ JDK 21 的 `HttpRequest.timeout` 可能在收到响应头后停止计时。只�
 模型回答后才发生版本冲突时，向流式订阅者发送过正文也不能表示写入成功。[存储测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/PersonalAgentStorageTest.java)在 `ModelFinished` 的 `STOP` 分支通过另一个连接提交，再检查唯一终态、竞争方历史、已完成的工具回执和偏好来源。监听器异常会被隔离，须在回调外验证写入版本与次数。重开存储时保留同一数据库和认证归属，不能只检查进程内缓存。
 
 区分隐藏候选、撤销具体任务和拒绝结果交付。例如直接隐藏目标可能只覆盖 `TOOL_NOT_AVAILABLE`。保留发现能力，按 `childRunId()` 撤权，分别核对排队者零调用、已完成草稿未进入父运行。[执行控制测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/PersonalAgentControlsTest.java)还在下一步复用同一工具调用编号和参数，重新提交上一次的批准。仅重复完成同一个 `CompletableFuture` 无法验证下一次审批是否独立。
+
+## 旧记录核验和接入示例
+
+[0.x 导入演示](../../docs/migrations/upgrade-1.0.md#验证旧消息导入)只处理已由宿主独立核验的导出批次。把缺失的 `llmVisible` 当作真，或从导入的 JSON 自行生成核验依据，都会让不可见内容进入新会话。应将来源、目标四项归属、每条原始记录、位置和可见性决定逐一比对，无法确认就整批隔离。提交前构造完整 `Transcript` 校验工具组，向未使用的目标只执行一次 `append(key, 0, entries)`。预期回执为版本一，冲突或结果不明时先对账，不能重放历史调用。
+
+只在转换后检查字段类型可能放过损坏数据。举例来说，Jackson 可以把数字 `1e400` 重编码成字符串 `"Infinity"`。在第一次解析后就验证正文、工具名、参数和两端 ID 的原始节点是文本。用[导入测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/LegacyDataMigrationTest.java)确认数字使整批零写入，同时接受原本就是文本的 `"Infinity"`。生产编解码器仍拒绝无版本旧消息。
+
+核对使用说明时，同时检查接口默认方法、框架基类和实际调用入口。例如 `ChatModel.prepare` 默认只解析选项和能力，`AbstractChatModel` 还检查取消与工具配对。不要从 `start` 推断模型采用流式传输。用[通道组合测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/AgentOutputChannelsTest.java)核对 `run` 和 `start` 各自的四种监听组合。Trace 默认关闭，受信诊断可能收到原始异常，不能直接写入公开日志。用[提交测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SessionCommitTest.java)核对普通与私密运行的差异。
 
 ## 根构建和公开类型
 

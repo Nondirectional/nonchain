@@ -1,151 +1,40 @@
-# 快速开始
+# 第一次对话
 
-本文档将引导你在几分钟内完成 nonchain 的安装、配置和首次使用。
+先按[安装说明](installation.md)安装库并创建应用 POM。这个示例只依赖 `nonchain-model`。本地模型收到一个问题后返回固定答案，能验证调用链，无需密钥或网络模型服务。
 
-## 前置条件
+## 写一个可运行的类
 
-在开始之前，请确保你的开发环境满足以下要求：
-
-| 项目 | 要求 |
-|------|------|
-| JDK | 11 或更高版本 |
-| Maven | 3.6 或更高版本 |
-
-验证环境：
-
-```bash
-java -version
-# 输出应包含 "11" 或更高版本号
-
-mvn -version
-# 输出应包含 "3.6" 或更高版本号
-```
-
-## 克隆与构建
-
-从 GitHub 克隆项目并安装到本地 Maven 仓库：
-
-```bash
-git clone https://github.com/Nondirectional/nonchain.git
-cd nonchain
-mvn install -DskipTests
-```
-
-构建成功后，所有模块将被安装到本地 Maven 仓库，可以在其他项目中通过 Maven 依赖引用。
-
-## 添加 Maven 依赖
-
-根据你的需求，在项目的 `pom.xml` 中引入相应的模块依赖。
-
-### 核心模块（必需）
-
-核心模块提供了 LLM 调用、工具函数、工作流引擎、文档模型和知识存储接口：
-
-```xml
-<dependency>
-    <groupId>io.github.nondirectional</groupId>
-    <artifactId>chain</artifactId>
-    <version>0.11.2</version>
-</dependency>
-```
-
-### 文档处理模块（可选）
-
-如需使用文档解析、清洗和切分功能：
-
-```xml
-<dependency>
-    <groupId>io.github.nondirectional</groupId>
-    <artifactId>chain-document</artifactId>
-    <version>0.11.2</version>
-</dependency>
-```
-
-### Elasticsearch 检索模块（可选）
-
-如需使用 Elasticsearch 作为统一检索后端：
-
-```xml
-<dependency>
-    <groupId>io.github.nondirectional</groupId>
-    <artifactId>chain-elasticsearch</artifactId>
-    <version>0.11.2</version>
-</dependency>
-```
-
-### MySQL 持久化模块（可选）
-
-如需使用 MySQL 持久化对话记忆：
-
-```xml
-<dependency>
-    <groupId>io.github.nondirectional</groupId>
-    <artifactId>chain-mysql</artifactId>
-    <version>0.11.2</version>
-</dependency>
-```
-
-## 配置环境变量
-
-nonchain 的 LLM 调用和 Embedding 功能依赖阿里云 DashScope API。使用前需要设置 API Key 环境变量：
-
-```bash
-export DASHSCOPE_API_KEY=your-api-key-here
-```
-
-> **提示**：你也可以在创建 `DashscopeLLM` 实例时直接传入 API Key，但推荐使用环境变量方式，避免在代码中硬编码密钥。
-
-## 第一个 LLM 对话
-
-将以下内容保存为 `QuickStart.java`。示例会从环境变量 `DASHSCOPE_API_KEY` 读取密钥。
+在应用目录中创建 `src/main/java/Hello.java`。
 
 ```java
-import com.non.chain.ChatResult;
-import com.non.chain.provider.DashscopeLLM;
-import com.non.chain.provider.LLM;
+import io.github.nondirectional.nonchain.model.*;
 
-public class QuickStart {
+public final class Hello {
     public static void main(String[] args) {
-        LLM llm = new DashscopeLLM("qwen-plus");
-        ChatResult result = llm.chat("你是一个助手", "你好");
-        System.out.println(result.content());
+        ChatModel model = new AbstractChatModel(
+                new ModelConfig("local", ModelCapabilities.unknown())) {
+            @Override
+            protected ModelResponse doGenerate(ModelRequest request) {
+                request.throwIfCancelled();
+                String question = request.messages().getLast().text();
+                return ModelResponse.text(question.equals("2 加 2 等于几？") ? "4" : "不知道");
+            }
+        };
+        System.out.println(model.chat("2 加 2 等于几？"));
     }
 }
 ```
 
-运行以上代码，你将看到 LLM 的回复输出。
+## 编译并运行
 
-## 更多示例
+```sh
+mvn -q clean compile org.codehaus.mojo:exec-maven-plugin:3.6.3:java -Dexec.mainClass=Hello
+```
 
-nonchain 的 `chain-example` 模块包含 20 个可运行的示例，覆盖框架的所有功能：
-
-| 示例类名 | 功能说明 |
-|---------|---------|
-| `FunctionCallExample` | 注解方式工具调用，多轮对话 |
-| `FunctionCallRawExample` | 流式 API 工具调用 |
-| `FunctionCallMultiParamExample` | 多参数工具：注解 vs 流式对比 |
-| `StructuredOutputExample` | JSON Object 结构化输出 |
-| `ImageInputExample` | 多模态图片输入 |
-| `EasyWorkflowExample` | 图工作流 + 条件路由 |
-| `GraphKnowledgeExample` | RAG 管道工作流 |
-| `EmbeddingModelExample` | Embedding 模型使用 |
-| `ElasticsearchHybridExample` | ES 混合检索完整流程 |
-| `TxtDocumentReaderExample` | TXT 文档解析 |
-| `MarkdownDocumentReaderExample` | Markdown 文档解析 |
-| `HtmlDocumentReaderExample` | HTML 文档解析 |
-| `DocxDocumentReaderExample` | Word 文档解析 |
-| `PdfDocumentReaderExample` | PDF 解析 + OCR |
-| `DocumentCleanerExample` | 文档清洗管道 |
-| `RecursiveCharacterSplitterExample` | 递归字符切分（字符数 / Token 数） |
-| `HeaderDocumentSplitterExample` | 标题层级切分 |
-| `CompositeDocumentSplitterExample` | 组合切分（标题 + 字符） |
-| `SemanticSplitterExample` | 语义切分（基于 Embedding） |
-
-运行示例前，请确保已设置 `DASHSCOPE_API_KEY` 环境变量，然后在 IDE 中直接运行对应的 main 方法即可。
+预期输出 `4`。改写问题后应输出 `不知道`。`AbstractChatModel` 在分发前合并本次请求参数并校验能力。`ModelCapabilities.unknown()` 表示窗口和输出上限未知，这个例子也没有声明流式、图片或工具能力。
 
 ## 下一步
 
-完成快速开始后，你可以继续阅读以下文档来深入了解各功能模块：
-
-- [安装](installation.md) — 详细的安装和依赖说明
-- [架构](architecture.md) — 框架的架构设计和设计原则
+- 只需要完整正文时用 `chat`。需要检查停止原因、工具调用和实际用量时，调用 `generate(ModelRequest)` 并读取 `ModelResponse`。服务没有报告用量时保留未知。
+- 用真实服务替换本地模型时看[兼容端点](../llm/openai-compatible-llm.md)。仓库里的[示例 01](../examples/target-api-1.0.md#01-最小模型调用)用回环服务同时验证成功和拒绝凭据的路径。
+- 模型要主动查天气时，看[天气工具与步骤上限](../examples/target-api-1.0.md#04-单-agent-工具循环)。完整的工具执行循环由 `nonchain-agent` 提供。

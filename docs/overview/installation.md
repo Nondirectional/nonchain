@@ -1,238 +1,77 @@
-# 安装
+# 安装 Nonchain 1.0
 
-本文档详细介绍 nonchain 的系统要求、构建方式和各模块的依赖配置。
+使用 JDK 21 和 Maven 3.9。先从本仓库安装到本地 Maven 仓库，再在应用中导入 BOM。以下命令以源码分发为前提，不依赖公共仓库已经存在本版本。
 
-## 系统要求
+## 构建库
 
-| 项目 | 最低版本 | 推荐版本 | 说明 |
-|------|---------|---------|------|
-| JDK | 11 | 17+ | nonchain 使用 Java 11 编译，兼容 Java 11 及以上版本 |
-| Maven | 3.6 | 3.8+ | 用于构建项目和依赖管理 |
+在仓库根目录执行下列命令。`mvn -version` 输出中的 Java 版本应为 21。终端的 `java` 和 IDE 里 Maven 使用的 JDK 可能不同。
 
-### 可选依赖环境
-
-以下环境仅在需要对应功能时才需要准备：
-
-| 依赖 | 版本要求 | 说明 |
-|------|---------|------|
-| Elasticsearch | 支持 retriever API 的版本 | 使用 Elasticsearch 统一检索时需要 |
-| Tesseract | 4.x+ | 使用 Tesseract OCR 引擎解析 PDF 中的图片时需要 |
-
-## 从源码构建
-
-### 克隆项目
-
-```bash
-git clone https://github.com/Nondirectional/nonchain.git
-cd nonchain
+```sh
+java -version
+mvn -version
+mvn clean install
 ```
 
-### 构建
+首次构建需要准备 Maven 插件和第三方依赖。缓存完整后可用 `mvn -o clean install`。安装内容为父 POM、BOM 和 11 个库。应用示例参与验证，跳过安装。只想运行测试时使用 `mvn clean verify`。本机验证使用内存数据、本地回环服务和合成输入，不需要真实模型账户。
 
-跳过测试执行快速构建（推荐首次安装时使用）：
+## 在应用中导入 BOM
 
-```bash
-mvn install -DskipTests
-```
-
-完整构建（包含单元测试）：
-
-```bash
-mvn install
-```
-
-仅构建特定模块：
-
-```bash
-mvn install -pl chain -am        # 仅构建核心模块
-mvn install -pl chain-document -am  # 仅构建文档处理模块
-```
-
-构建成功后，各模块的 JAR 包将安装到本地 Maven 仓库（`~/.m2/repository/io/github/nondirectional/`）。
-
-## Maven 依赖
-
-以下列出各模块的 Maven 依赖配置及说明。
-
-### 核心模块 `chain`
-
-核心模块是使用 nonchain 的基础依赖，提供了 LLM 调用、工具函数、工作流引擎、消息模型、文档模型和知识存储接口。
+新建一个与源码仓库分开的目录，把以下内容保存为 `pom.xml`。示例选择 `nonchain-model`，不继承库的父 POM。
 
 ```xml
-<dependency>
-    <groupId>io.github.nondirectional</groupId>
-    <artifactId>chain</artifactId>
-    <version>0.11.2</version>
-</dependency>
-```
-
-核心模块会自动引入以下传递依赖：
-
-| 依赖 | 版本 | 说明 |
-|------|------|------|
-| `com.openai:openai-java` | 4.43.0 | OpenAI Java SDK，用于 DashScope 兼容的 API 调用 |
-| `com.openai:openai-java-client-okhttp` | 4.43.0 | OpenAI SDK 的 OkHttp 客户端实现，`AbstractOpenAILLM` 直接使用其 `OpenAIOkHttpClient` |
-
-### 文档处理模块 `chain-document`
-
-文档处理模块提供了 TXT、Markdown、HTML、DOCX、PDF 格式的解析器、清洗管道和 4 种切分策略。
-
-```xml
-<dependency>
-    <groupId>io.github.nondirectional</groupId>
-    <artifactId>chain-document</artifactId>
-    <version>0.11.2</version>
-</dependency>
-```
-
-文档处理模块中，各格式解析器的依赖为 optional（可选），需要按需显式引入：
-
-```xml
-<!-- Markdown 解析（使用 MarkdownDocumentReader 时需要） -->
-<dependency>
-    <groupId>org.commonmark</groupId>
-    <artifactId>commonmark</artifactId>
-    <version>0.22.0</version>
-</dependency>
-
-<!-- PDF 解析（使用 PdfDocumentReader 时需要） -->
-<dependency>
-    <groupId>org.apache.pdfbox</groupId>
-    <artifactId>pdfbox</artifactId>
-    <version>2.0.31</version>
-</dependency>
-
-<!-- DOCX 解析（使用 DocxDocumentReader 时需要） -->
-<dependency>
-    <groupId>org.apache.poi</groupId>
-    <artifactId>poi-ooxml</artifactId>
-    <version>5.2.5</version>
-</dependency>
-
-<!-- HTML 解析（使用 HtmlDocumentReader 时需要） -->
-<dependency>
-    <groupId>org.jsoup</groupId>
-    <artifactId>jsoup</artifactId>
-    <version>1.17.2</version>
-</dependency>
-
-<!-- Token 度量（使用 TokenMeasure 进行 Token 数切分时需要） -->
-<dependency>
-    <groupId>com.knuddels</groupId>
-    <artifactId>jtokkit</artifactId>
-    <version>1.1.0</version>
-</dependency>
-```
-
-> **说明**：如果只需要使用 TXT 解析、清洗管道和递归字符切分（基于字符数度量），则无需引入以上任何 optional 依赖，仅引入 `chain-document` 模块即可。
-
-### Elasticsearch 检索模块 `chain-elasticsearch`
-
-```xml
-<dependency>
-    <groupId>io.github.nondirectional</groupId>
-    <artifactId>chain-elasticsearch</artifactId>
-    <version>0.11.2</version>
-</dependency>
-```
-
-该模块会自动引入以下传递依赖：
-
-| 依赖 | 版本 | 说明 |
-|------|------|------|
-| `co.elastic.clients:elasticsearch-java` | 8.13.4 | 与 Java 11 兼容的 Elasticsearch 官方 Java 客户端 |
-| `com.fasterxml.jackson.core:jackson-databind` | 2.17.1 | JSON 序列化/反序列化 |
-
-> **注意**：使用 Elasticsearch 模块时，需要确保服务端已安装并运行、支持原生 retriever API，并安装 IK 分词插件。
-
-## 完整依赖配置示例
-
-以下是一个同时使用所有功能模块的完整 `pom.xml` 依赖配置示例：
-
-```xml
-<dependencies>
-    <!-- 核心模块 -->
-    <dependency>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>example</groupId>
+  <artifactId>hello-nonchain</artifactId>
+  <version>1.0</version>
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>21</maven.compiler.release>
+  </properties>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
         <groupId>io.github.nondirectional</groupId>
-        <artifactId>chain</artifactId>
-        <version>0.11.2</version>
-    </dependency>
-
-    <!-- 文档处理模块 -->
+        <artifactId>nonchain-bom</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+  <dependencies>
     <dependency>
-        <groupId>io.github.nondirectional</groupId>
-        <artifactId>chain-document</artifactId>
-        <version>0.11.2</version>
+      <groupId>io.github.nondirectional</groupId>
+      <artifactId>nonchain-model</artifactId>
     </dependency>
-
-    <!-- 文档解析 optional 依赖 -->
-    <dependency>
-        <groupId>org.commonmark</groupId>
-        <artifactId>commonmark</artifactId>
-        <version>0.22.0</version>
-    </dependency>
-    <dependency>
-        <groupId>org.apache.pdfbox</groupId>
-        <artifactId>pdfbox</artifactId>
-        <version>2.0.31</version>
-    </dependency>
-    <dependency>
-        <groupId>org.apache.poi</groupId>
-        <artifactId>poi-ooxml</artifactId>
-        <version>5.2.5</version>
-    </dependency>
-    <dependency>
-        <groupId>org.jsoup</groupId>
-        <artifactId>jsoup</artifactId>
-        <version>1.17.2</version>
-    </dependency>
-    <dependency>
-        <groupId>com.knuddels</groupId>
-        <artifactId>jtokkit</artifactId>
-        <version>1.1.0</version>
-    </dependency>
-
-    <!-- Elasticsearch 检索 -->
-    <dependency>
-        <groupId>io.github.nondirectional</groupId>
-        <artifactId>chain-elasticsearch</artifactId>
-        <version>0.11.2</version>
-    </dependency>
-</dependencies>
+  </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.15.0</version>
+      </plugin>
+    </plugins>
+  </build>
+</project>
 ```
 
-## 环境变量
+按[快速开始](getting-started.md)创建 `src/main/java/Hello.java`。把模型接入真实服务时，在 `dependencies` 下按需加入 `nonchain-openai`。构建 Agent 再加 `nonchain-agent`。所有 Nonchain 库的版本由同一个 BOM 管理，无需在单个库上重复写版本。
 
-| 环境变量 | 必需 | 说明 |
-|---------|------|------|
-| `DASHSCOPE_API_KEY` | 是 | 阿里云 DashScope API Key，用于 LLM 调用和 Embedding 生成 |
+## 检查类路径
 
-设置方式：
+在应用目录运行以下命令。
 
-```bash
-# Linux / macOS
-export DASHSCOPE_API_KEY=your-api-key-here
-
-# 或在 Java 启动参数中指定
-java -DDASHSCOPE_API_KEY=your-api-key-here -jar your-app.jar
+```sh
+mvn dependency:tree -Dscope=runtime
 ```
 
-## 故障排查
+本页示例的运行时树应只包含 `nonchain-model`、`nonchain-core` 和 `jackson-core`。安装全部库不会使它们自动成为应用依赖。另一个[纯模型示例](../../examples/model-only/README.md)还会用 Maven Enforcer 拒绝意外引入的 SDK 或 Agent。
 
-### 构建失败
-
-- 确认 JDK 版本 >= 11：`java -version`
-- 确认 Maven 版本 >= 3.6：`mvn -version`
-- 尝试清理后重新构建：`mvn clean install -DskipTests`
-
-### LLM 调用失败
-
-- 确认 `DASHSCOPE_API_KEY` 环境变量已正确设置
-- 确认 API Key 有效且有对应的模型访问权限
-- 确认网络可以访问阿里云 DashScope API 服务
-
-### Elasticsearch 连接失败
-
-- 确认 Elasticsearch 服务已启动且支持原生 retriever API
-- 确认连接参数（host、port）正确
-- 确认已安装 ik 分词插件
+| 现象 | 先检查 |
+| --- | --- |
+| JDK 版本被拒绝或不认识 `release 21` | 同时检查 `JAVA_HOME`、`mvn -version` 和 IDE 的 Maven 运行环境 |
+| 提示找不到 BOM 或父 POM | 确认仓库根目录的 `install` 已成功，两边使用同一 Maven 本地仓库和版本 |
+| 库依赖缺少版本 | BOM 应放在 `dependencyManagement` 中且使用 `pom` 和 `import` |
+| 出现 `NoClassDefFoundError` | 检查[可选文档解析器](../document/readers.md)、驱动与运行时树，移除尚未改写的 0.x 扩展 |
+| 旧的 `com.non.chain` 导入无法解析 | 按[升级指南](../migrations/upgrade-1.0.md)替换相应 API，再重新编译 |

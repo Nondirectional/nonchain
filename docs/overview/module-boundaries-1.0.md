@@ -47,7 +47,7 @@ flowchart LR
 
 | 模块 | 直接依赖 | 负责的类型与行为 |
 | --- | --- | --- |
-| `core` | 无 | 标识、取消信号和通用事件契约，只依赖 JDK |
+| `core` | 无 | 运行标识 `RunId` 和取消信号 `CancellationToken`，只依赖 JDK |
 | `model` | `core` | 消息、模型能力、请求和响应、增量、工具 Schema、Embedding 和 Token 估算协议 |
 | `workflow` | `core` | 类型化状态、节点、条件路由、快照和工作流结果 |
 | `document` | `core` | 文档读取、OCR、清洗、基础切分和来源位置 |
@@ -85,7 +85,7 @@ python3 scripts/test_verify_modules.py
 - **模型与工具**　`model` 描述工具参数和调用 ID，`agent` 持有处理器。每轮只把授权后的 Schema 交给模型，执行前再按身份、目标和参数复核。`openai` 负责转换 SDK 类型。厂商 SDK 类型只出现在适配模块中，`model` 的公开类型也不引用 Agent。
 - **工作流与 Agent**　应用在节点中调用 `AgentRuntime`，把 `RunResult` 映射为业务状态，再交给 `Workflow<S>` 路由。应用同时引入 `workflow` 和 `agent`，工作流引擎保持独立。[组合测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/WorkflowAgentTraceTest.java)按工作流运行 ID、节点步号和委派位置关联父子记录。
 - **文档与检索**　场景 10 由应用把文档 ID、版本和段落列表交给索引流程，引用可按段落序号定位。需要语义切分时，应用把解析结果与模型调用组合起来，基础解析无需加载模型。远端重排时，应用将候选文本交给评分服务，再按候选标识关联分数和引用。`SearchResult` 这类检索结果留在 `rag`，模型适配器无需依赖 `rag`。
-- **测试与实现**　`testkit` 直接依赖 `model`，可在 P1 编写脚本化响应。上层测试以 Maven `test` 范围引入它，在测试侧绑定 `Tool.define` 并检查 `RunResult`。`core` 与 `model` 的单元测试用模块内样例。二者若反向引入 `testkit`，即使只用于测试也会形成构建环。
+- **测试与实现**　`testkit` 直接依赖 `model`，用于编写脚本化响应。上层测试以 Maven `test` 范围引入它，在测试侧绑定 `Tool.define` 并检查 `RunResult`。`core` 与 `model` 的单元测试用模块内样例。二者若反向引入 `testkit`，即使只用于测试也会形成构建环。
 
 ## 从 0.x 升级
 
@@ -113,18 +113,18 @@ python3 scripts/test_verify_modules.py
 
 ### 改写调用和扩展
 
-| 当前入口 | 1.0 目标与迁移动作 |
+| 0.x 入口 | 1.0 入口与迁移动作 |
 | --- | --- |
 | `LLM.chat`、`streamChat` 共 16 个重载，`ChatChunk`、`ChatResult` | 简单文本用 `ChatModel.chat`。需要控制消息或参数时构造 `ModelRequest`，由 `generate` 或 `stream` 返回 `ModelResponse`。增量用于展示，最终响应提供停止原因、工具调用和用量。未知用量保持未知。 |
 | `OutputFormat` 和自行解析 JSON 的代码 | 强类型场景用 `generate(prompt, Person.class)`。分开处理能力不支持、JSON 解析失败和字段校验失败。 |
 | 自定义 `LLM`、`executeAgentRequest`、`OpenAICompatibleLLM`、`DashscopeLLM`、`VLLM` | 自定义模型按 `ChatModel` 实现能力描述和同步、流式请求。兼容端点由 `openai` 配置。把温度、输出上限等单次参数放进请求，避免并发改写共享模型。 |
 | `EmbeddingModel`、`OpenAICompatibleEmbeddingModel` | 向量模型协议归入 `model`，兼容端点的实现归入 `openai`。更换模型时核对向量维度和已有索引。 |
-| `Agent.run`、`runWithContext`、`AgentRunContext` | 共享 `AgentSpec` 和 `AgentRuntime`。每次用宿主验证的身份、资源、会话和输入构造 `RunRequest`，同步用 `run`，流式用 `start` 并在启动时传入监听器。 |
+| `Agent.run`、`runWithContext`、`AgentRunContext` | 共享 `AgentSpec` 和 `AgentRuntime`。每次用宿主验证的身份、资源、会话和输入构造 `RunRequest`，用 `run` 同步执行，或用 `start` 在调度前绑定进度监听器并获取句柄。两个入口都由 `onText` 或 `onThinking` 启用[模型流式传输](architecture.md#调度传输与观察)。 |
 | `Agent.steer`、`SkillRegistry`、`SubAgentDefinition` | 在 `AgentSpec` 声明 Skill 和委派目标。转向、取消和等待使用本次 `start` 返回的 `RunHandle`。子任务启动和结果交付前重新检查权限。 |
-| Agent 返回的 `ChatResult`、`AgentEvent.Complete`、`Message.note` | 以 `RunResult.status()` 区分完成、取消、失败、步数耗尽和预算耗尽。`WAITING_APPROVAL` 表示审批尚未完成。通过 `RunRequest.Builder.onNotice` 单独接收 `RunNotice`。`RunEvent` 仅提供可回放的进度与终态。仅在必需的会话写入完成后报告成功。 |
-| `Tool.toFunctionDefinition()`、`ToolRegistry.execute` 和字符串结果 | 迁移到框架 Schema、`Tool.define` 或注解绑定。自定义处理器接收宿主上下文，模型参数不包含身份。按 `ToolResult` 区分成功、拒绝、失败和取消，拒绝不重试。 |
+| Agent 返回的 `ChatResult`、`AgentEvent.Complete`、`Message.note` | 以 `RunResult.status()` 区分完成、取消、失败、步数耗尽和预算耗尽。等待审批时通过 `RunHandle.status()` 观察 `WAITING_APPROVAL`，`RunResult` 只表示终态。通过 `RunRequest.Builder.onNotice` 单独接收 `RunNotice`。`RunEvent` 仅提供可回放的进度与终态。仅在必需的会话写入完成后报告成功。 |
+| `Tool.toFunctionDefinition()`、`ToolRegistry.execute` 和字符串结果 | 迁移到框架 Schema、`Tool.define` 或注解绑定。自定义处理器从宿主上下文取得身份。模型参数中的同名字段不参与身份认证。按 `ToolResult` 区分成功、拒绝、失败和取消，拒绝不重试。 |
 | `JtokkitTokenizer`、`TokenMeasure`、`TokenBudget` | 宿主选择估算器，使用 `jtokkit` 时显式引入该适配器。按 Token 切分文档时，由应用组合计量和切分。启用预算后，`agent` 每轮计算消息和工具 Schema 的开销并预留输出空间，窗口未知或估算失败时停止发送。 |
-| `ChatMemoryStore.getMessages/updateMessages`、`TraceStore` | 按租户、用户、Agent、会话确定归属。用 `SessionStore.load` 读取快照，向 `append` 传入预期版本和新增记录。发生冲突时只处理未提交的变更，避免重做工具操作。Trace 关联运行 ID，默认只记录元数据。 |
+| `ChatMemoryStore.getMessages/updateMessages`、`TraceStore` | 按租户、用户、Agent、会话确定归属。用 `SessionStore.load` 读取快照，向 `append` 传入预期版本和新增记录。发生冲突时只处理未提交的变更，避免重做工具操作。Agent 的 Trace 默认关闭。显式选择 `Telemetry.metadata(store)` 后按会话和运行 ID 查询元数据。 |
 | `Graph.run(State)`、`State.put/get` | 用 `Workflow<S>` 和不可变业务状态替换字符串键。将条件边改为类型化路由，失败时从结果获取节点名和运行 ID。 |
 | `LlmDocumentSplitter`、`SemanticSplitter`、`KnowledgeStore`、`Reranker`、`OpenAICompatibleReranker` | 应用串联文档与模型。重复导入同一版本时，按来源、版本和片段位置去重。用 `RagPipeline` 分开配置候选数和最终条数，读取引用并处理 `NO_MATCH`。 |
 
@@ -132,4 +132,4 @@ python3 scripts/test_verify_modules.py
 
 升级前分别盘点会话、长期记忆、Trace 和检索索引，保留可回退的导出副本。旧的 `conversationId` 可能不足以证明租户、用户和 Agent 归属。归属不明的记录先隔离，禁止按同名会话自动合并。旧索引如果缺少来源、版本或片段位置，需要从可追溯的原文补齐或重建。
 
-本阶段不承诺旧表、序列化格式或索引可直接复用。按[路线图](refactor-1.0.md#todo-list)，P1-01 验证模块与 BOM，P7-01 已验证十个应用的实际依赖，P7-04 给出正式迁移指南。
+旧表、消息和索引需逐项核对。按[迁移指南](../migrations/upgrade-1.0.md)在独立目标试迁移，确认可见性、归属、版本和回退方案后再切换。

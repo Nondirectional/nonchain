@@ -68,7 +68,7 @@
 - [x] **P7-01** 将 P0 的十个示例变成可运行应用，逐个验证声明的依赖、输出和错误处理。 [十个可运行应用](../../examples/quickstarts/README.md)
 - [x] **P7-02** 跑通多用户 Personal Agent 的[最终验收场景](#最终验收场景)，核对会话、工具、子代理、长期记忆和遥测隔离。 [多用户综合验收](../../examples/integration-tests/README.md)
 - [x] **P7-03** 清理旧入口与重复实现，检查模块依赖和公开类型，确认厂商 SDK 类型只出现在适配模块。 [检查模块边界](module-boundaries-1.0.md#检查模块边界)
-- [ ] **P7-04** 更新 README、安装说明、文档索引、示例和迁移指南，列出破坏性变化及旧数据处理方式。
+- [x] **P7-04** 更新 README、安装说明、文档索引、示例和迁移指南，列出破坏性变化及旧数据处理方式。 [文档索引](../README.md) · [从 0.x 升级](../migrations/upgrade-1.0.md)
 - [ ] **P7-05** 在干净环境运行全量构建和集成测试，验证 BOM 与发布制品可用，完成 1.0 发布。
 
 ---
@@ -79,13 +79,13 @@ Nonchain 1.0 面向需要在 Java 应用内运行有状态 Agent 的开发者。
 
 保留 Maven 单仓库，目标运行环境为 Java 21，使用 record、sealed interface 和模式匹配表达数据与结果，使用虚拟线程承载阻塞式调用，同时限制并发量。Java 11 和 17 的应用需要先升级。1.0 允许删除 0.x 的旧重载和双执行路径，不维护兼容层。旧数据的保留、导出和迁移单独说明。
 
-重构前的代码基线是 `dd163ff`。本文中的模块和 Java 片段描述 1.0 目标。可对照[现有架构](architecture.md)和早期的 [Personal Agent 设计草案](personal-agent.md)阅读。
+重构前的代码基线是 `dd163ff`。下表记录 0.x 的问题和 1.0 的对应设计。本文的 Java 片段展示方法体，省略宿主提供的对象和导入。实际运行可从[十个应用](../../examples/quickstarts/README.md)开始。另见[现有架构](architecture.md)和 [Personal Agent 指南](personal-agent.md)。
 
 | 现有实现及影响 | 1.0 的处理 |
 | --- | --- |
 | `LLM` 有 16 个同步与流式重载，工具定义直接返回 OpenAI SDK 类型 | 收敛为统一的模型请求协议，保留简单调用的快捷方法，协议翻译放到适配器 |
 | `Agent` 同时处理模型请求、工具、授权、子代理、记忆和遥测，旧入口与带上下文入口各有执行分支 | 由运行引擎决定下一步，调度、授权、上下文和存储分别负责自己的行为 |
-| `Message` 混合模型消息和界面通知，多处重复过滤和修复工具配对 | 保存真实交互，发送前独立组装请求，界面通知进入事件流 |
+| `Message` 混合模型消息和界面通知，多处重复过滤和修复工具配对 | 保存真实交互，发送前独立组装请求，界面通知经 `onNotice` 单独交付 |
 | 普通路径可能先报告完成再写回记忆，部分结果与正常结束都返回 `ChatResult` | 区分模型回答和任务结果，必需的会话提交完成后才能报告成功 |
 | 两套 JDBC 实现高度相似，每条消息可能触发整段窗口的读写 | 共享 JDBC 逻辑，采用版本化批量追加，窗口裁剪只影响工作上下文 |
 
@@ -115,9 +115,9 @@ Nonchain 1.0 面向需要在 Java 应用内运行有状态 Agent 的开发者。
 | 模块 | 职责 | 主要依赖 |
 | --- | --- | --- |
 | `bom` | 统一发布版本和依赖管理 | 无运行时依赖 |
-| `core` | 标识、取消信号、通用事件契约 | JDK |
+| `core` | 运行标识 `RunId` 和取消信号 `CancellationToken` | JDK |
 | `model` | 消息、模型请求和响应、流式协议、工具 Schema、Embedding 与模型能力 | `core` |
-| `agent` | 执行、工具、授权、会话、上下文、子代理与遥测 | `model` |
+| `agent` | 执行、工具、授权、会话、上下文、子代理与遥测 | `model`、`core` |
 | `workflow` | 类型化状态、节点、路由和快照 | `core` |
 | `document` | 解析、OCR、清洗和基础切分 | `core` |
 | `rag` | 索引、检索、融合、重排、上下文扩展和引用 | `model` |
@@ -125,28 +125,29 @@ Nonchain 1.0 面向需要在 Java 应用内运行有状态 Agent 的开发者。
 | `integrations/nonchain-jtokkit` | Token 估算 | `model` |
 | `integrations/nonchain-jdbc` | 会话、运行记录与 Trace 的持久化 | `agent` |
 | `integrations/nonchain-elasticsearch` | 索引及检索后端 | `rag` |
-| `testkit` | 假模型、模拟工具、事件与执行断言 | 基于公开协议，供上层应用和集成测试使用，避免形成模块依赖环 |
+| `testkit` | 假模型、模拟工具、事件与执行断言 | `model` |
 
-应用和 `examples/` 负责组合模块。例如由应用把解析出的片段交给索引流程，模型驱动的语义切分通过组合接入，基础解析器保持独立。工作流节点可以调用 Agent，工作流引擎本身只依赖通用执行契约。
+应用和 `examples/` 负责组合模块。例如由应用把解析出的片段交给索引流程，模型驱动的语义切分通过组合接入，基础解析器保持独立。工作流节点可以调用 Agent，工作流引擎只依赖 `core`。两个模块各自定义事件，分别使用 `WorkflowEvent` 和 `RunEvent`。
 
 ## 模型协议
 
 `ChatModel` 暴露 `capabilities()`、`generate(request)` 和 `stream(request, listener)`。两种调用返回同一类 `ModelResponse`，携带正文、工具调用、停止原因和本次用量。快捷方法复用这套协议。
 
 ```java
-var model = OpenAICompatibleModel.builder()
-    .endpoint(endpoint).apiKey(apiKey).model("qwen-plus").build();
+try (var model = OpenAICompatibleModel.builder()
+        .endpoint(endpoint).apiKey(apiKey).model(modelName)
+        .capabilities(capabilities).build()) {
+    String answer = model.chat("你好");
+    var request = ModelRequest.builder()
+            .messages(messages).tools(schemas).temperature(0.7).maxOutputTokens(4096).build();
+    var response = model.generate(request);
 
-String answer = model.chat("你好");
-var request = ModelRequest.builder()
-    .messages(messages).tools(schemas).temperature(0.7).maxOutputTokens(4096).build();
-var response = model.generate(request);
-
-record Person(String name, int age) {}
-Person person = model.generate("张三今年 28 岁", Person.class);
+    record Person(String name, int age) {}
+    Person person = model.generate("张三今年 28 岁", Person.class);
+}
 ```
 
-模型实例共享连接和不可变默认值。能力描述包括上下文窗口、最大输出、流式、多模态、工具和结构化输出。请求参数只作用于本次调用。适配器复用已有 SDK 请求转换和流式工具分片合并逻辑，能力不满足时在发送前返回明确错误。
+宿主按实际部署填写 `capabilities`，以上示例需要结构化输出能力，非空的 `schemas` 还需要工具能力。模型实例共享连接和不可变默认值。能力描述包括上下文窗口、最大输出、流式、多模态、工具和结构化输出。请求参数只作用于本次调用。适配器复用已有 SDK 请求转换和流式工具分片合并逻辑，能力不满足时在发送前返回明确错误。
 
 ## Agent 执行模型
 
@@ -161,19 +162,19 @@ Person person = model.generate("张三今年 28 岁", Person.class);
 ```java
 var assistant = AgentSpec.builder()
     .name("assistant").model(model).instructions("你是一个个人智能助手")
-    .tools(calendarTools, fileTools).skills(skills).maxSteps(30).build();
-
-var runtime = AgentRuntime.builder()
-    .sessionStore(store).contextProvider(contextProvider)
-    .tokenBudget(budget).authorization(policy).telemetry(telemetry).build();
+    .tools(calendarTool, fileTool).skills(skills).maxSteps(30).build();
 
 var request = RunRequest.builder()
     .identity(identity).sessionId(sessionId).input("整理今天的工作").build();
 
-RunResult result = runtime.run(assistant, request);
+try (var runtime = AgentRuntime.builder()
+        .sessionStore(store).contextProvider(contextProvider)
+        .tokenBudget(budget).authorization(policy).telemetry(telemetry).build()) {
+    RunResult result = runtime.run(assistant, request);
+}
 ```
 
-需要流式交互时，改用 `runtime.start(assistant, request, listener)`。启动时就绑定监听器，返回的 `RunHandle` 提供 `status()`、`steer(...)`、`cancel()` 和 `await()`。同一请求只选一种启动方式。
+需要异步调度和控制句柄时，使用 `runtime.start(assistant, request, listener)`。调度前绑定进度监听器，返回的 `RunHandle` 提供 `status()`、`steer(...)`、`cancel()` 和 `await()`。同一请求只选一种启动方式。两种入口都由 `RunRequest` 的 `onText` 或 `onThinking` 启用模型流式传输。只订阅进度不会开启流式传输，见[八种组合测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/AgentOutputChannelsTest.java)。
 
 ### 一次 Run 如何推进
 
@@ -195,7 +196,7 @@ record WeatherOutput(String city, double temperature) {}
 
 var weather = Tool.define("weather", "查询城市天气",
     WeatherInput.class, WeatherOutput.class,
-    (context, input) -> service.query(input.city()));
+    (context, input) -> new WeatherOutput(input.city(), degrees.applyAsDouble(input.city())));
 ```
 
 - **定义与执行。** 注解和 `Tool.define` 都生成工具描述与处理器绑定。`ToolCatalog` 管理定义，`ToolDispatcher` 选择执行方式，`ToolExecutor` 调用处理器。模型只收到授权后的描述和 Schema。
@@ -207,7 +208,7 @@ var weather = Tool.define("weather", "查询城市天气",
 
 ## 上下文、会话与隐私
 
-`Transcript` 保存真实交互，`ModelContext` 是某次模型请求的工作副本，`RunState` 记录执行进度，`RunEvent` 传递进度和终态。UI 通知只走事件通道。上下文裁剪和摘要不会改写原始交互。
+`Transcript` 保存真实交互，`ModelContext` 是某次模型请求的工作副本，`RunState` 记录执行进度，`RunEvent` 传递进度和终态。界面通知通过 `onNotice` 单独交付。上下文裁剪和摘要不会改写原始交互。
 
 | 来源 | 组装与压缩规则 | 持久化位置 |
 | --- | --- | --- |
@@ -218,13 +219,13 @@ var weather = Tool.define("weather", "查询城市天气",
 
 `ContextAssembler` 每轮组装，预算按实际窗口扣除预留输出，并计入归一化后的可见消息、授权工具 Schema 和协议开销。预算启用时，窗口未知、估算失败或压缩后仍超限都停止发送。子任务结果、Skill、转向和收尾指令也计入下一轮预算。
 
-`ContextCompactor` 依次裁剪低相关资料、精简工具结果、摘要较早的完整轮次。原文可在当前权限下取回时才换成引用。增量摘要记录覆盖范围和原始信任级别，保留近期对话与关键约束。限制压缩次数，摘要调用也要检查预算，失败时保留上一份有效摘要。
+显式启用 `ContextCompactor` 后，超限时先裁剪低相关资料，再保留长工具结果的首尾片段，仍超限才尝试增量摘要。每次缩减都重新计量。摘要标明覆盖范围和来源角色，按不可信资料处理。必须逐字保留的约束由宿主单独提供。摘要调用也要检查预算，失败时保留上一份有效摘要并停止主请求。详见[压缩策略](../../nonchain-agent/README.md#超限时压缩工作副本)。
 
 `SessionStore.load(key)` 返回带版本的快照，`append(key, expectedVersion, entries)` 批量追加。会话键由宿主校验的租户、用户、Agent 和会话标识构成。写入冲突时只处理未提交的变更。对外部操作单独记录调用状态和幂等标识，避免重新执行整轮。
 
 长期记忆只在同一租户、同一用户、同一 Agent 的不同会话间共享。每条记忆保留来源和版本，更新时单独授权。会话摘要不会自动写入长期记忆。宿主负责认证、资源归属、数据库和检索隔离、凭据、配额与沙箱。
 
-运行事件按消费者区分权限。授权的业务输出通道提供正文，进度订阅者接收允许的事件，遥测默认仅记录元数据。脱敏发生在回调、Trace 存储和导出之前，覆盖异常、工具和整棵子运行树。完整录制须显式启用并服从本次运行的隐私限制。
+运行事件按消费者区分权限。授权的业务输出通道提供正文，进度订阅者接收允许的事件。Agent 的 Trace 默认关闭，配置 `Telemetry.metadata(store)` 时只记录元数据。录制正文需配置 `Telemetry.recording(store, policy)`、取得本次许可并通过宿主脱敏策略，私密运行不录制正文。受信的 `diagnostics` 回调与 Trace 相互独立，可能收到原始异常，禁止直接转发到公开日志。私密运行不交付该诊断。
 
 ## 工作流与 RAG
 

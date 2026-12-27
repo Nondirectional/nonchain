@@ -1,49 +1,17 @@
-# Elasticsearch-Only Migration
+# 迁移旧的检索索引
 
-本次版本将知识检索能力收敛为 Elasticsearch 单一路线，并移除 `chain-pgvector`。
+历史上的 Elasticsearch 单后端迁移记录保存在 `v0.11.2:docs/migrations/elasticsearch-only.md`。1.0 的 [RAG 模块](../../nonchain-rag/README.md)提供内存存储和检索契约，[Elasticsearch 适配器](../elasticsearch/store.md)提供持久化实现。旧映射、向量和 ID 都需要单独核对。
 
-## Breaking Changes
+## 在新索引试迁移
 
-- 顶层模块不再包含 `chain-pgvector`
-- `PgvectorKnowledgeStore` 被移除
-- `KnowledgeStore.search(SearchRequest)` 现在返回 `RetrievalResponse`
-- `KeywordRetriever.search(...)` 改为接收 `SearchRequest`
-- `SearchRequest` 改为统一请求模型，不再暴露统一 `minScore`
+1. 对原件、来源标识、索引映射和允许访问的范围做受控备份。按租户和知识库列出文档版本、模型、维度、切分策略、字段类型和片段数。无法确定归属的记录先隔离。
+2. 为目标范围建立新的物理索引，保留原索引供回查。1.0 每个文档版本使用一个根文档，片段与标量字段分别使用嵌套结构。由部署方用 `createIndex()` 建立对应映射。不要把旧索引直接交给这个入口。
+3. 优先从可信原文重新[解析和切分](../document/model.md)。为每个片段保存来源、版本和可回查的位置。更改模型、归一化方式或切分策略后重建向量，不能只靠相同维度判断兼容性。
+4. 用 `KnowledgeIndex.upsertEntries` 写入一份小样本。重放相同请求，核对引用和片段数不变。再修改正文但保留原版本，应得到 `VersionConflictException`。新正文须另给版本。
+5. 保留旧读路径，分别验证文本、向量和[混合检索](../elasticsearch/hybrid-retrieval.md)。按完整的 `ChunkRef` 回读片段并检查页码或行号。不同租户或其他知识库的同名文档不应出现。没有获准结果时验证 `NO_MATCH`，后端故障时验证明确失败。
 
-## 新的检索语义
+## 切换和回退
 
-统一请求模型支持自动降级：
+比较获准范围、文档版本数、片段数、回读内容与代表性查询。分析器、分片或模型的变化会影响得分，用已确认的引用和业务排名校验效果。核对写入截止点后的增量，复查访问权限，再将宿主读取配置切向新索引。
 
-- 仅 `queryText` → BM25
-- 仅 `queryEmbedding` → kNN
-- 同时提供 → hybrid
-
-第一版默认：
-
-- `fusionStrategy = RRF`
-- `analyzer = ik_smart`
-- `size = 10`
-- `rankWindowSize = max(50, size * 5)`
-- `numCandidates = max(100, rankWindowSize * 2)`
-
-## 迁移示例
-
-旧写法：
-
-```java
-List<SearchResult> results = store.search(SearchRequest.builder(queryEmbedding)
-        .topK(5)
-        .build());
-```
-
-新写法：
-
-```java
-RetrievalResponse response = store.search(SearchRequest.builder()
-        .queryText("查询文本")
-        .queryEmbedding(queryEmbedding)
-        .size(5)
-        .build());
-
-List<SearchResult> results = response.results();
-```
+一旦出现越界、来源不符、维度异常或部分读取失败，暂停切换并恢复旧的读取配置。单独保留新端已确认与结果不明的写入，在对账后再决定如何补齐。保留旧索引到回退窗口结束。更完整的检查顺序见[整体迁移指南](upgrade-1.0.md)。

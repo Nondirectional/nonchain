@@ -10,6 +10,8 @@
 | `chain-postgres` | 2 | 9 | 8 | 0 | 17 |
 | **合计** | **74** | **407** | **211** | **10** | **628** |
 
+P2-04 在 CSV 第 101、475–477 行提到的元数据指已经启用 Trace、未授权录制正文时的记录。`AgentRuntime` 默认使用 `Telemetry.off()`，此时仍能取得运行 ID。受信诊断可能收到原始异常，须与公开事件和 Trace 分开处理。参见[运行事件与 Trace 权限](../../nonchain-agent/README.md#观察进度与记录-trace)。
+
 P3-01 将 `ToolRegistryTest.annotationListGeneratesArrayItemsNumber` 归为主动变更。旧版为 `List<Integer>` 生成的 `number` 允许小数，1.0 改用 `integer`，与实际绑定一致。`List<Double>` 的元素类型仍为 `number`。
 
 P3-05 将 `AgentSkillTest.skillActivated_eventFired` 和 `ToolAuthorizationTest.skillDenialInjectsNothingAndEmitsOnlyToolDenied` 归为主动变更。激活事件通过步骤和位置关联原调用，不再向进度订阅者公开 Skill 名称及正文长度。拒绝回执只发送固定公开码，去掉旧前缀和文字提示。宿主注册时的命名冲突仍抛出 `IllegalStateException` 并指出冲突名称。
@@ -48,7 +50,9 @@ P7-02 按第 23、45、46 行核对[三个原方法](../../examples/integration-
 
 `chain-example` 和 `chain-elasticsearch` 在这个基线没有执行的测试方法。`AdvancedFakeLlm`、`FakeRunLlm` 和 `TestText` 属于测试辅助代码，其中可复用的模型脚本由 P1-03 的 Testkit 承接。
 
-P7-03 移除六个旧模块的 295 个版本库文件。移除前已在 `22c377b` 的隔离副本上分别用 JDK 11、17、21 运行测试，三组报告的 628 个来源均与 CSV 一致。需要查看原方法时，在该提交按来源模块、测试类和方法名查找，例如 `git grep -n testDeserializeLegacyJsonDefaultsToLlmVisible 22c377b -- chain/src/test`。当前 617 项已能对照新测试套件，余下的第 383 行在 P7-04 验证旧消息导入。
+P7-03 移除六个旧模块的 295 个版本库文件。移除前已在 `22c377b` 的隔离副本上分别用 JDK 11、17、21 运行测试，三组报告的 628 个来源均与 CSV 一致。需要查看原方法时，在该提交按来源模块、测试类和方法名查找，例如 `git grep -n testDeserializeLegacyJsonDefaultsToLlmVisible 22c377b -- chain/src/test`。
+
+P7-04 的[旧消息导入测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/LegacyDataMigrationTest.java)保留第 383 行原方法名和原始输入。缺失可见性标记时，只有宿主独立核实来源、目标和每条内容才允许导入。误配、撤除或替换任何一条都会拒绝整批。[迁移指南](../migrations/upgrade-1.0.md#验证旧消息导入)给出执行命令和支持范围。
 
 ## 如何处理一行
 
@@ -62,7 +66,7 @@ P7-03 移除六个旧模块的 295 个版本库文件。移除前已在 `22c377b
 git show 22c377b:chain/src/test/java/com/non/chain/agent/AgentTraceTest.java
 ```
 
-618 项保留或变更用例分配到 101 个计划测试文件。目标路径均相对仓库根目录，代表后续实施位置。若落地时更名或拆分，请在对应条目验收时同步修正路径，保留来源键。进度统一记录在[重构路线图](refactor-1.0.md#todo-list)。
+618 项保留或变更用例对应的 101 个计划测试文件均已落地并运行。目标路径相对仓库根目录。多个旧方法可以由同一新测试验证，因此不能直接用执行次数代替迁移项数。后续更名或拆分测试时同步修正路径，保留来源键。验收进度见[重构路线图](refactor-1.0.md#todo-list)。
 
 ## 按行为检查迁移结果
 
