@@ -703,3 +703,19 @@
 - 记录　复现并修复了空重排后的范围复核、空白与截断原因区分、配置默认值超出实时上限的问题，补充准备期更换模型标识保护并复验。
 - 记录　dispatch: worker=0 reviewer=3 (~6m)，主会话完成调研、实现、验证与收尾。
 - 待办　P6-07 合并 JDBC 逻辑，在真实 MySQL 与 PostgreSQL 上验证存储。
+
+
+## Session 40: P6-07 共享 JDBC 会话和 Trace 存储
+<!-- nonllis:session 40 -->
+
+- **Date**: 2026-12-28 · **Task**: 12-28-p6-07-jdbc · **Branch**: `main`
+- 摘要　提供共享的 JDBC 会话与 Trace 存储，在 MySQL、PostgreSQL 上验证完整归属、版本追加、清空、并发及回执故障。
+- 提交　`fe6b8aea482c0e4fe9a50598f9239c8664bb9be3` feat(jdbc): 统一 MySQL 和 PostgreSQL 的版本化会话与运行记录，完成 P6-07
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 通过 965 项。根 mvn -o clean verify 在 JDK 11、17、21 分别通过 628、628、1593 项。专项 35 项各 5 轮和旧版 116 项通过。
+- 验证　mvn -o -f nonchain-parent/pom.xml -pl :nonchain-jdbc -am clean verify 与 Javadoc 通过 558 项。bash integrations/nonchain-jdbc/test-jdbc.sh -o 和另一组 MySQL 8.0.46、PostgreSQL 17.11 分别通过每库 33 项，真实并发和故障各 12 轮、离线适配和并发 250 轮通过。
+- 验证　javac --release 21 -Xlint:all -Werror、jdeps、仓库外 BOM 消费与两库实际读写、双故障原对象与远程 Docker 拒绝探针、628 条来源和 34 条数据库迁移映射、文档与 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p607_gate /root/p607_recheck /root/p607_regression /root/p607_resource_review /root/p607_final): 独立复审和终审通过，覆盖两个编码适配、事务和资源释放、隔离和并发、双故障诊断、真实数据库、依赖方向、迁移映射及项目规范。
+- 记录　复用 Agent 的版本化编码，归属键同时保存四字段精确表示。追加和清空共用事务锁，只有明确版本不符才报告冲突。Trace 按归属和运行 ID 原子替换，驱动由宿主提供。
+- 记录　复现并修复回滚后未恢复连接、非致命驱动错误原文透出、Docker 端点未限定本机及关闭时致命错误丢失。禁用附加异常或复用同一错误时也直接确定关闭优先级。补充连接池释放顺序，完成复验与独立复审。
+- 记录　dispatch: worker=0 reviewer=5 (~11m)，主会话完成调研、实现、验证和收尾。
+- 待办　P7-01 落地十个独立可运行的应用场景与工作流和 Agent 的关联追踪。
