@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 34
-- **Last Active**: 2026-12-27
+- **Total Sessions**: 35
+- **Last Active**: 2026-12-28
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~625 | Active |
+| `journal-1.md` | ~641 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 35 | 2026-12-28 | P6-02 文档解析、OCR、清洗与切分 | `f2a339942044de8bca039720223bebd12650f507` | `main` |
 | 34 | 2026-12-27 | P6-01 类型安全工作流 | `70e56a7c214fc0837ba4f24311ae56ef8a1bfae1` | `main` |
 | 33 | 2026-12-27 | P5-04 敏感工具的人工审批与运行恢复 | `f3a7c60685baba272ae8e379b7638cd38c50a529` | `main` |
 | 32 | 2026-12-27 | P5-03 子任务启动、控制与交付时的动态授权复核 | `ed38e59ff6b0c9c5192b56a2604beecc2013286b` | `main` |

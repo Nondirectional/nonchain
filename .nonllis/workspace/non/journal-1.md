@@ -623,3 +623,19 @@
 - 记录　新增用例复现业务异常直接抛出、快照失败中断事件及历史取样出错后仍保留早期 Trace 状态。分类并隔离后逐项复验通过。独立初审指出三个旧版异常断言的分类差异。将 CSV 第 183、184、194 行改为主动变更，同步统计和证据，补验路由及 Error 原异常与运行 ID 的关联，完整复验通过。
 - 记录　本次派发 worker=0，独立 reviewer=3，合计约 6 分钟。初审问题修正并通过独立复审，补入规范和复审建议的双运行屏障后全量复验并通过独立终审。
 - 待办　P6-02 迁移文档解析、OCR、清洗和切分，用原样例验证正文顺序、来源和片段位置。
+
+
+## Session 35: P6-02 文档解析、OCR、清洗与切分
+<!-- nonllis:session 35 -->
+
+- **Date**: 2026-12-28 · **Task**: 12-27-p6-02-document-processing · **Branch**: `main`
+- 摘要　完成文档解析、可插拔本机 OCR、清洗、来源定位与应用侧模型切分，核对 104 项迁移用例。
+- 提交　`f2a339942044de8bca039720223bebd12650f507` feat(document): 迁移文档解析、OCR、清洗与可追溯切分，完成 P6-02
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 通过 760 项，根 mvn -o clean verify 在 JDK 11、17、21 分别通过 628、628、1388 项，旧版专项 116 项通过。
+- 验证　mvn -o -f nonchain-parent/pom.xml -pl :nonchain-document -am clean verify 文档 127 项及 Javadoc 通过，:integration-tests -am clean test 通过 722 项，文档与切分 5 轮各 150 项通过。
+- 验证　javac --release 21 -Xlint:all -Werror、jdeps、BOM 独立消费、java --limit-modules=java.base、7 份原件字节、104 组方法映射、本机双 OCR、16 页识别、8 万组计量及拼接、230 个链接与 git diff --check 均通过。
+- 复核　independent review (acp_reviewer /root/p602_gate /root/p602_recheck /root/p602_confirm /root/p602_xmlreview /root/p602_final): 独立评审与终审通过。已核对 90 个文件、最终规范和验收证据、104 项迁移、原件顺序及定位、OCR 进程、组合预算和 Word 兼容分支。
+- 记录　基础模块只依赖 core 和按需引入的格式库。生成正文只标可信来源段。跨元素的片段标记首末元素范围，模型切分放在应用侧。
+- 记录　在独立评审后复现并修正组合定位、空白分隔、超长原子项预算和 Word 表格及嵌套内容控件，补清洗后空元素、兼容分支选择等回归。完成复验与最终独立复审。
+- 记录　dispatch: worker=0 reviewer=5 (~16m)，主会话负责实现、验证、集成与归档。
+- 待办　P6-03 版本化文档入库与批量向量化。
