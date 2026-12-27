@@ -1,9 +1,9 @@
 {
   "name": "12-27-p5-03-delegation-authorization",
   "title": "P5-03 子任务启动、控制与交付时的动态授权复核",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-12-27",
-  "completed_at": null,
+  "completed_at": "2026-12-27",
   "branch": "main",
   "parent": null,
   "notes": "",
