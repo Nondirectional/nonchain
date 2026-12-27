@@ -98,6 +98,16 @@ def check_parent(project, name, version):
             and parent.findtext("version") == version, f"{name}: parent")
 
 
+def check_installation(project, parent=None):
+    name = project.findtext("artifactId")
+    install = "properties/maven.install.skip"
+    deploy = "properties/maven.deploy.skip"
+    # The parent is checked first. A child may inherit these settings or repeat them.
+    require(project.findtext(install, "false") == "false", f"{name}: local installation must be enabled")
+    inherited = parent.findtext(deploy) if parent is not None else None
+    require(project.findtext(deploy, inherited) == "true", f"{name}: deployment must be disabled")
+
+
 def check_example(project, name, parent, libraries):
     for flag in ("maven.install.skip", "maven.deploy.skip"):
         prop = "properties/" + flag
@@ -120,7 +130,7 @@ def check_applications(version, parent):
         else:
             require(app.find("parent") is None, f"{name}: expected standalone consumer")
         require(artifact(app) == EXAMPLE_GROUP + ":" + name
-                and (not integrated or app.findtext("version", version) == version), f"{name}: coordinates")
+                and app.findtext("version", version if integrated else None) == version, f"{name}: coordinates")
         check_example(app, name, parent if integrated else None, {"model"} if name == "model-only" else set())
         managed = app.findall("dependencyManagement/dependencies/dependency")
         expected = version if name == "model-only" else "${project.version}"
@@ -132,7 +142,7 @@ def check_applications(version, parent):
             require(app.find("modules") is None and app.findtext("packaging", "jar") == "jar",
                     f"{name}: expected leaf application")
             continue
-        require(app.findtext("version") == version and app.findtext("packaging") == "pom", "quickstarts: parent")
+        require(app.findtext("packaging") == "pom", "quickstarts: parent")
         exact([m.text for m in app.findall("modules/module")], set(QUICKSTARTS), "quickstart modules")
         for folder, libraries in QUICKSTARTS.items():
             child = pom(path / folder, path)
@@ -158,6 +168,7 @@ def declarations():
                 and project.find("dependencyManagement") is None, f"{name}: inheritance")
     require(root.findtext("properties/maven.install.skip") == "true"
             and root.findtext("properties/maven.deploy.skip") == "true", "root must not publish")
+    check_installation(parent)
     exact([m.text for m in root.findall("modules/module")], {"nonchain-parent"}, "root modules")
     modules = {"../" + path.as_posix() for path in LIBRARIES.values()} | {"../nonchain-bom"}
     modules.update("../examples/" + name for name in APPLICATIONS)
@@ -166,6 +177,7 @@ def declarations():
 
     bom = pom(Path("nonchain-bom"))
     check_parent(bom, "nonchain-bom", version)
+    check_installation(bom, parent)
     require(bom.findtext("packaging") == "pom" and bom.find("dependencies") is None
             and bom.find("modules") is None, "BOM must only manage")
     managed = bom.findall("dependencyManagement/dependencies/dependency")
@@ -177,6 +189,7 @@ def declarations():
     for name, path in LIBRARIES.items():
         project = pom(path)
         check_parent(project, path.name, version)
+        check_installation(project, parent)
         require(project.findtext("packaging", "jar") == "jar" and project.find("modules") is None,
                 f"{name}: expected a library")
         deps = [d for d in project.findall("dependencies/dependency") if d.findtext("scope") != "test"]

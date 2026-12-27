@@ -4,6 +4,25 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.0.0] - 2026-12-28
+
+### 升级前必读
+
+- **Java 21**　构建与运行基线升至 Java 21。移除 `com.non.chain` 旧入口，应用和自定义扩展需要重新编译。导入 `io.github.nondirectional:nonchain-bom:1.0.0` 后按需声明模块。完整配置见[安装说明](docs/overview/installation.md)。
+- **旧数据**　会话以租户、用户、Agent 和会话四项标识定位，按预期版本追加。旧消息缺少可见性标记时必须独立核验。旧表和向量索引不要直接切换到新格式。详见[升级及回退步骤](docs/migrations/upgrade-1.0.md)。
+- **调用结果**　`run` 和 `start` 分别提供同步执行和可控制的调度。流式传输由正文或思考监听器启用。以运行终态判断成败，写入结果不明时先核对回执。Agent 的 Trace 默认关闭。
+
+### 新增与调整
+
+- 分离通用模型协议、兼容端点和 Token 估算，支持结构化输出、工具回执及脚本化测试。
+- 多用户 Agent 共享定义，每次运行独立绑定身份、资源和会话。支持并行工具、后台委派、审批恢复、撤权、上下文压缩与跨会话偏好。
+- 工作流支持类型化状态、独立快照、条件路由和失败定位。文档解析和切分保留来源，检索支持版本化入库、混合召回、重排、引用及无命中结果。
+- JDBC 适配器统一 MySQL 和 PostgreSQL 的会话及 Trace 契约，Elasticsearch 适配器提供持久化索引与范围过滤。见[多用户验收](examples/integration-tests/README.md)和[十个可运行示例](examples/quickstarts/README.md)。
+
+### 本地发行
+
+本版提供父 POM、BOM 和 11 个库的主 JAR、源码及 Javadoc，可从干净源码生成 Maven 分发包和 SHA-256 清单。分发范围与验证命令见[本地发行说明](docs/overview/release-1.0.md)。
+
 ## [0.11.2] - 2026-12-24
 
 ### 修复

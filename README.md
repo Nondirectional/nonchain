@@ -1,8 +1,8 @@
-# Nonchain 1.0
+# Nonchain 1.0.0
 
 在 Java 21 应用里调用模型、运行带工具的 Agent、编排工作流，或从文档构建带引用的问答。按需引入 Maven 模块。对话接口、Agent 运行时与模型服务的 SDK 分开发布。
 
-[安装](docs/overview/installation.md) · [首次对话](docs/overview/getting-started.md) · [十个可运行示例](examples/quickstarts/README.md) · [文档索引](docs/README.md) · [从 0.x 升级](docs/migrations/upgrade-1.0.md)
+[安装](docs/overview/installation.md) · [1.0.0 本地发行与校验](docs/overview/release-1.0.md) · [首次对话](docs/overview/getting-started.md) · [十个可运行示例](examples/quickstarts/README.md) · [文档索引](docs/README.md) · [从 0.x 升级](docs/migrations/upgrade-1.0.md)
 
 ## 运行第一个示例
 
@@ -22,7 +22,7 @@ STEP_LIMIT_REACHED 4 步 正在查询
 
 ## 选择依赖
 
-先在本地执行 `mvn clean install`，再在应用中导入 [nonchain-bom](nonchain-bom/pom.xml)。下表列出直接依赖，统一使用 `io.github.nondirectional`。完整 POM 见[安装说明](docs/overview/installation.md)。
+从源码执行 `mvn clean install` 或使用[本地分发包](docs/overview/release-1.0.md#直接使用分发包)，再在应用中导入版本为 `1.0.0` 的 [nonchain-bom](nonchain-bom/pom.xml)。下表列出直接依赖，统一使用 `io.github.nondirectional`。完整 POM 见[安装说明](docs/overview/installation.md)。
 
 | 要做的事 | 从这些模块开始 | 下一步 |
 | --- | --- | --- |

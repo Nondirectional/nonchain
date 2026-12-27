@@ -72,7 +72,9 @@ python3 scripts/verify-modules.py
 python3 scripts/test_verify_modules.py
 ```
 
-[持续集成](../../.github/workflows/ci.yml)使用同一组命令。`coverage` 会为 11 个库生成 `target/site/jacoco/jacoco.xml`。日常开发也可用 `mvn clean verify` 省去覆盖率报告。根工程只聚合 [nonchain-parent](../../nonchain-parent/pom.xml)，安装时只写入父 POM、BOM 和各库。JDK 11 和 17 无法构建 1.0。
+`coverage` 会为 11 个库生成 `target/site/jacoco/jacoco.xml`。日常开发也可用 `mvn clean verify` 省去覆盖率报告。[持续集成](../../.github/workflows/ci.yml)使用 `mvn -B -ntp -Pcoverage,release clean verify` 同时生成源码与 Javadoc 附件。除上述模块检查外，还会测试临时容器脚本和打包脚本，生成分发包并核验 SHA-256。本地打包与校验步骤见[从源码重建](release-1.0.md#从源码重建)。
+
+根工程只聚合 [nonchain-parent](../../nonchain-parent/pom.xml)，安装时只写入父 POM、BOM 和各库。JDK 11 和 17 无法构建 1.0。
 
 [检查脚本](../../scripts/verify-modules.py)先核对模块列表、BOM 和生产依赖，再读取打包后的类，核对包名、Java 21 字节码与引用方向。声明是可用的上限，例如 `document` 声明了 `core`，当前实现可以暂时不用它。测试范围的依赖不计入生产关系。
 

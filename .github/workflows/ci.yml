@@ -26,14 +26,22 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Build, test and measure coverage
-        run: mvn -B -ntp -Pcoverage clean verify
+      - name: Build release artifacts, test and measure coverage
+        run: mvn -B -ntp -Pcoverage,release clean verify
 
       - name: Check module boundaries and public API
         run: python3 scripts/verify-modules.py
 
       - name: Test Maven inheritance and example checks
         run: python3 scripts/test_verify_modules.py
+
+      - name: Verify the local distribution
+        run: |
+          python3 scripts/test_local_docker.py
+          python3 scripts/test_package_release.py
+          python3 scripts/package-release.py
+          cd build/releases
+          sha256sum -c nonchain-*.zip.sha256
 
       - name: Coverage diff comment
         if: github.event_name == 'pull_request'

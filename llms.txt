@@ -1,4 +1,4 @@
-# Nonchain 1.0
+# Nonchain 1.0.0
 
 > Java 21 libraries for chat, tool-using agents, typed workflows, document processing and retrieval with citations. Maven group ID io.github.nondirectional. Import nonchain-bom and declare the modules your application uses.
 
@@ -6,6 +6,7 @@
 
 - [README](README.md) — Run a local two-step weather assistant and inspect both outcomes.
 - [Documentation](docs/README.md) — Task-oriented index of all current guides.
+- [Local release 1.0.0](docs/overview/release-1.0.md) — Verify the local Maven bundle or rebuild it from source. No remote publication.
 - [Installation](docs/overview/installation.md) — Build from source with Maven and create a standalone consumer.
 - [First chat](docs/overview/getting-started.md) — Runnable Java example with a local ChatModel.
 - [Module boundaries](docs/overview/module-boundaries-1.0.md) — Dependencies, Java baseline and public types.

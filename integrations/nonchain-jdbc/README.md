@@ -50,4 +50,4 @@ mvn -B -f nonchain-parent/pom.xml -pl :nonchain-jdbc -am clean verify
 bash integrations/nonchain-jdbc/test-jdbc.sh
 ```
 
-可向脚本传入 Maven 参数，例如本机缓存齐全时使用 `-o`。脚本只连接自己创建的临时实例，不读取应用数据库配置。
+可向脚本传入 Maven 参数。使用 `-o` 或 `--offline` 时不拉取镜像，需提前缓存 Maven 依赖、`mysql:8.0` 和 `postgres:17-alpine`。脚本只连接自己创建的临时实例，不读取应用数据库配置。

@@ -37,6 +37,31 @@ class DeclarationTest(unittest.TestCase):
                            "<properties><maven.install.skip>false</maven.install.skip>",
                            "quickstart-model: example must not publish")
 
+    def test_standalone_application_uses_the_release_version(self):
+        project = ET.parse("examples/model-only/pom.xml")
+        version = project.findtext("{*}version")
+        old = f"<artifactId>model-only</artifactId>\n  <version>{version}</version>"
+        self.reject_change("examples/model-only", old, old.replace(version, "0.9.9"), "model-only: coordinates")
+
+    def test_parent_must_be_installed(self):
+        self.reject_change("nonchain-parent", "<properties>",
+                           "<properties><maven.install.skip>true</maven.install.skip>",
+                           "nonchain-parent: local installation")
+
+    def test_bom_must_be_installed(self):
+        self.reject_change("nonchain-bom", "</project>",
+                           "<properties><maven.install.skip>true</maven.install.skip></properties></project>",
+                           "nonchain-bom: local installation")
+
+    def test_parent_must_disable_deployment(self):
+        self.reject_change("nonchain-parent", "<maven.deploy.skip>true</maven.deploy.skip>", "",
+                           "nonchain-parent: deployment")
+
+    def test_library_cannot_opt_back_into_deployment(self):
+        self.reject_change("nonchain-core", "</project>",
+                           "<properties><maven.deploy.skip>false</maven.deploy.skip></properties></project>",
+                           "nonchain-core: deployment")
+
     def test_plugin_overrides_skip_property(self):
         self.reject_change("examples/model-only", "<plugins>", """<plugins>
           <plugin><artifactId>maven-install-plugin</artifactId>

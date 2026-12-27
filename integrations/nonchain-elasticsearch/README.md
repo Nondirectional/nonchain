@@ -38,4 +38,4 @@ try (var store = ElasticsearchKnowledgeStore.builder().endpoint(endpoint)
 
 ## 实例验证
 
-在仓库根目录运行 `bash integrations/nonchain-elasticsearch/test-elasticsearch.sh`。需要 Docker、curl、JDK 21 和 Maven。脚本使用随机回环端口，启动独立的 9.5.5 测试容器，运行 [ElasticsearchIT](src/test/java/io/github/nondirectional/nonchain/elasticsearch/ElasticsearchIT.java) 后自动回收。常规 `mvn verify` 用回环 HTTP 覆盖错误处理和请求结构，无需 Docker。
+在仓库根目录运行 `bash integrations/nonchain-elasticsearch/test-elasticsearch.sh`。需要 Docker 的本机 Unix 套接字、curl、JDK 21 和 Maven。脚本拒绝 TCP 和 SSH 上下文，使用随机回环端口，启动独立的 9.5.5 测试容器，运行 [ElasticsearchIT](src/test/java/io/github/nondirectional/nonchain/elasticsearch/ElasticsearchIT.java) 后自动回收。离线运行时在脚本命令后加 `-o`，先缓存 Maven 依赖和 `docker.elastic.co/elasticsearch/elasticsearch:9.5.5` 镜像。常规 `mvn verify` 用回环 HTTP 覆盖错误处理和请求结构，无需 Docker。

@@ -13,7 +13,7 @@ mvn -f nonchain-parent/pom.xml clean verify
 
 ## 在仓库外使用
 
-1.0 的快照尚未发布。先在仓库根目录运行 `mvn -f nonchain-parent/pom.xml clean install` 将父 POM、BOM 和各库安装到本地 Maven 仓库。将本目录的 `pom.xml` 和 `src/` 复制到任意空目录，在新目录下运行以下命令。
+本例使用 Nonchain 1.0.0。先在仓库根目录运行 `mvn -f nonchain-parent/pom.xml clean install` 将父 POM、BOM 和各库安装到本地 Maven 仓库。也可[使用校验过的分发包](../../docs/overview/release-1.0.md#直接使用分发包)，在下列 Maven 命令中加上 `-Dmaven.repo.local="$repo"`。将本目录的 `pom.xml` 和 `src/` 复制到任意空目录，在新目录下运行以下命令。
 
 ```sh
 mvn clean verify

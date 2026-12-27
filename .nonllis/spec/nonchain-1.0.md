@@ -7,6 +7,10 @@ applies-to:
   - "pom.xml"
   - ".github/workflows/ci.yml"
   - "scripts/*modules.py"
+  - "scripts/*release.py"
+  - "scripts/local-docker.sh"
+  - "scripts/test_local_docker.py"
+  - "docs/overview/release*.md"
 ---
 
 # Java 21 模块和依赖
@@ -275,7 +279,7 @@ JDK 21 的 `HttpRequest.timeout` 可能在收到响应头后停止计时。只�
 
 驱动的非致命错误和附加异常都不能传入公开诊断。只在操作体内净化异常会漏掉资源关闭故障。依赖 `getSuppressed()` 寻找致命错误也不可靠，异常可关闭附加记录，重复抛同一实例还会触发自抑制错误。在[统一关闭逻辑](../../integrations/nonchain-jdbc/src/main/java/io/github/nondirectional/nonchain/jdbc/JdbcWork.java)中明确执行一次关闭，在分类之前传播原始虚拟机错误或线程终止信号。用[故障注入](../../integrations/nonchain-jdbc/src/test/java/io/github/nondirectional/nonchain/jdbc/JdbcFailureTest.java)覆盖连接、语句和结果集发生双重故障的情况。
 
-真实数据库的[验证脚本](../../integrations/nonchain-jdbc/test-jdbc.sh)先固定本机 Docker 套接字，再创建临时容器并检查随机回环端口。仅检查 `127.0.0.1` 无法排除远程守护进程。用本机命令替身分别模拟 SSH 上下文和远程 `DOCKER_HOST`，两者都应在创建容器前退出。
+[JDBC](../../integrations/nonchain-jdbc/test-jdbc.sh) 和 [Elasticsearch](../../integrations/nonchain-elasticsearch/test-elasticsearch.sh) 共用[容器脚本](../../scripts/local-docker.sh)。仅检查 `127.0.0.1` 无法排除远程守护进程。先固定本机 Docker Unix 套接字，再创建临时容器并验证随机回环端口。启动可能在返回容器 ID 前中断，用独立目录下的 `--cidfile` 记录本次创建的容器，退出时只按有效的完整 ID 清理。用[命令替身](../../scripts/test_local_docker.py)验证远程目标零启动、非法端口零连接，以及第二次启动失败时仍会清理首个容器。
 
 ## 应用入口、最小依赖和跨模块追踪
 
@@ -306,6 +310,14 @@ JDK 21 的 `HttpRequest.timeout` 可能在收到响应头后停止计时。只�
 根工程与应用跳过安装和发布。只有 [BOM](../../nonchain-bom/pom.xml) 统一管理库版本。父 POM 中额外的 `dependencyManagement` 会被 BOM 继承，单看 BOM 源文件会漏检。示例必须从父工程一直核对到五组子模块，遗漏任意一组都会让根构建静默少跑测试。用项目属性设置跳过安装与部署，禁止用插件中的 `skip` 另行覆盖。反例见[继承与聚合检查](../../scripts/test_verify_modules.py)。
 
 [模块检查](../../scripts/verify-modules.py)同时检查 POM、Java 21 类文件和公开签名。例如 `rag` 经 `model` 间接得到 `core`，仍不能在生产代码中直接引用 `core.RunId`。`model` 可在内部用 Jackson 解析，但若返回 `List<JsonFactory>`，就会强迫使用方依赖实现类型。对外使用模型协议类型，SDK 客户端注入限定在对应适配器。改动依赖时对照[检查模块边界](../../docs/overview/module-boundaries-1.0.md#检查模块边界)，核对允许关系与实际产物。
+
+## 本地发行与独立消费
+
+父 POM、BOM 与库必须能安装到本地，所有模块默认跳过远程部署。核对 Maven 生效的继承配置。例如在父 POM 设置 `maven.install.skip=true` 会让仓库内构建通过，却使仓库外应用无法解析 BOM 的父工程。应只在根聚合工程和示例跳过安装。用[继承检查](../../scripts/test_verify_modules.py)核对版本、安装与部署开关。
+
+按[发行说明](../../docs/overview/release-1.0.md#从源码重建)从干净源码生成附件。只校验文件名会放过同名旧包。[打包脚本](../../scripts/package-release.py)逐项比对主 JAR 和编译输出、源码附件和源文件、Javadoc 和生成页面，并核对内嵌 POM。使用同一工具链在两个独立目录构建，比较安装文件、ZIP 和内外两层摘要。同版本输出不同时停止，不覆盖已有发行物。反例见[缺件、错配与重试测试](../../scripts/test_package_release.py)。
+
+用已安装过同版本的开发仓库试跑，会掩盖分发包漏装父 POM 或库的问题。解压至新目录，为独立应用指定 `mvn -Dmaven.repo.local="$repo" clean verify`，核对运行时类的来源。离线复验时，补充缓存只提供第三方依赖和插件，不能含 `io/github/nondirectional`。在副本中移去父 POM、BOM 或必需库，应能观察到解析失败。
 
 ## 构建与消费验证
 

@@ -4,7 +4,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.nondirectional</groupId>
   <artifactId>nonchain-reactor</artifactId>
-  <version>1.0.0-SNAPSHOT</version>
+  <version>1.0.0</version>
   <packaging>pom</packaging>
 
   <!-- Only the library parent, BOM and libraries belong in a consumer repository. -->
