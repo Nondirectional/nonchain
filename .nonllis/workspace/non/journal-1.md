@@ -639,3 +639,19 @@
 - 记录　在独立评审后复现并修正组合定位、空白分隔、超长原子项预算和 Word 表格及嵌套内容控件，补清洗后空元素、兼容分支选择等回归。完成复验与最终独立复审。
 - 记录　dispatch: worker=0 reviewer=5 (~16m)，主会话负责实现、验证、集成与归档。
 - 待办　P6-03 版本化文档入库与批量向量化。
+
+
+## Session 36: P6-03 版本化文档入库与批量向量化
+<!-- nonllis:session 36 -->
+
+- **Date**: 2026-12-28 · **Task**: 12-28-p6-03-knowledge-index · **Branch**: `main`
+- 摘要　按授权范围完成版本化文档入库、批量向量化、幂等重试和来源回查。
+- 提交　`d76a7f38ce10cd9fe04469fa276516ec01f292b3` feat(rag): 支持版本化入库、幂等重试与批量向量化，完成 P6-03
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 通过 783 项，根 mvn -o clean verify 在 JDK 11、17、21 分别通过 628、628、1411 项，旧版专项 116 项通过。
+- 验证　mvn -o -f nonchain-parent/pom.xml -pl :nonchain-rag -am clean verify 和 Javadoc 通过，模块 21 项。:integration-tests -am clean test 通过 745 项，5 轮各 23 项和 5 类累计 150 轮均通过。
+- 验证　java -Djdk.virtualThreadScheduler.parallelism=1、2、8 各 100 版 × 24 个虚拟线程竞争通过。javac --release 21 -Xlint:all -Werror、jdeps、BOM 仓库外消费、628 行迁移来源、235 个链接及 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p603_gate /root/p603_final /root/p603_proof): 独立评审与终审通过。覆盖最终 26 个文件、范围绑定、批次检查、并发赢家和故障重试、来源定位、规范和验证证据。
+- 记录　采用结构化的来源键。范围绑定到存储视图，先验证所有批次再原子发布整版。已提交版本对比原始字段和正文，避免并发向量波动造成误判。
+- 记录　根据独立评审区分平台线程重复与真实虚拟线程，增加独立并发验证并明确可选字符串值的边界。复审后再明确存储错键与同键冲突的异常边界，补精确断言后全量复验并独立复审。
+- 记录　dispatch: worker=0 reviewer=3 (~5m)，主会话负责实现、验证、集成与归档。
+- 待办　P6-04 召回、融合、重排序与最终截断。
