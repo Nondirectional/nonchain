@@ -33,7 +33,15 @@ public final class ToolParameters<T extends Record> {
 
     /** Inspect the actual bound fields, including any normalization by the host's record constructor. */
     public Map<String, Object> values(T input) {
-        return ToolValues.arguments(shape, input);
+        return ToolValues.ARGUMENTS.arguments(shape, input);
+    }
+
+    /**
+     * Like {@code values(input)}, retaining finite Float and Double values, including signed zero.
+     * Use this projection when comparing the inputs to a previously approved action.
+     */
+    public Map<String, Object> exactValues(T input) {
+        return ToolValues.RESULT.arguments(shape, input);
     }
 
     /** Use the very same JSON object that was inspected by the host. */

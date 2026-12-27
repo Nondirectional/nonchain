@@ -128,7 +128,15 @@ final class ChildTask {
                 return stopped;
             }
         }
-        return refused.get();
+        var denial = refused.get();
+        if (denial != null) {
+            control.refuseDelegation();
+            // A child that has not delivered anything cannot poison independent work in its parent.
+            if (delivered != null) {
+                parent.control.refuseDelegation();
+            }
+        }
+        return denial;
     }
 
     void requireAccess(Run worker) {

@@ -28,7 +28,7 @@ public final class AgentRuntime implements AutoCloseable {
 
     private AgentRuntime(Builder builder) {
         var tools = new ToolExecutor(builder.authorization, builder.onToolAttempt, builder.before, builder.after,
-                builder.maxParallelTools, builder.effectRecorder);
+                builder.maxParallelTools, builder.effectRecorder, builder.approvalHandler);
         engine = new RunEngine(tools, builder.diagnostics, builder.sessions, builder.tokenBudget);
         telemetry = builder.telemetry;
         contextProvider = builder.contextProvider;
@@ -123,6 +123,7 @@ public final class AgentRuntime implements AutoCloseable {
         private int maxParallelTools = 1;
         private int maxParallelChildren = BackgroundQueue.DEFAULTS.parallelism();
         private long backgroundWaitNanos = BackgroundQueue.DEFAULTS.waitNanos();
+        private ApprovalHandler approvalHandler;
         private ToolAuthorization authorization = access -> false;
         private Consumer<ToolAccess> onToolAttempt = access -> {};
         private final List<Predicate<ToolAccess>> before = new ArrayList<>();
@@ -188,6 +189,12 @@ public final class AgentRuntime implements AutoCloseable {
         /** Authorize each candidate and each concrete call. The default denies all tools. */
         public Builder authorization(ToolAuthorization policy) {
             authorization = Objects.requireNonNull(policy, "authorization");
+            return this;
+        }
+
+        /** Provide the host channel for marked tools, including delegated calls. Missing channels deny. */
+        public Builder approvalHandler(ApprovalHandler handler) {
+            approvalHandler = Objects.requireNonNull(handler, "approval handler");
             return this;
         }
 

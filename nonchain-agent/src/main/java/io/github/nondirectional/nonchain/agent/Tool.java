@@ -30,6 +30,7 @@ public final class Tool<I extends Record, O> {
     private final ToolParameters<I> parameters;
     private final ToolTargets targets;
     private final boolean sideEffects;
+    private final boolean approvalRequired;
     private final Class<?> outputType;
     private final Function<O, ToolResult> formatter;
     private final Set<String> ignoredFields;
@@ -42,6 +43,7 @@ public final class Tool<I extends Record, O> {
         parameters = ToolParameters.of(input);
         targets = null;
         sideEffects = false;
+        approvalRequired = false;
         schema = new ToolSchema(name, description, parameters.schema());
         outputType = MethodType.methodType(output).wrap().returnType();
         this.formatter = formatter;
@@ -73,9 +75,10 @@ public final class Tool<I extends Record, O> {
         }, Function.identity());
     }
 
-    private Tool(Tool<I, O> source, ToolTargets targets, boolean sideEffects) {
+    private Tool(Tool<I, O> source, ToolTargets targets, boolean sideEffects, boolean approvalRequired) {
         this.targets = targets;
         this.sideEffects = sideEffects;
+        this.approvalRequired = approvalRequired;
         schema = targets == source.targets ? source.schema : targets.restrict(source.schema, targets.names());
         inputType = source.inputType;
         parameters = source.parameters;
@@ -90,16 +93,25 @@ public final class Tool<I extends Record, O> {
         if (targets != null) {
             throw new IllegalStateException("This tool already has a target field");
         }
-        return new Tool<>(this, ToolTargets.of(inputType, field, names), sideEffects);
+        return new Tool<>(this, ToolTargets.of(inputType, field, names), sideEffects, approvalRequired);
     }
 
     /** Declare that invoking this handler may modify external state. Does not grant permission. */
     public Tool<I, O> withSideEffects() {
-        return sideEffects ? this : new Tool<>(this, targets, true);
+        return sideEffects ? this : new Tool<>(this, targets, true, approvalRequired);
     }
 
     public boolean hasSideEffects() {
         return sideEffects;
+    }
+
+    /** Require an independent host decision in addition to authorization. Side effects are declared separately. */
+    public Tool<I, O> requiringApproval() {
+        return approvalRequired ? this : new Tool<>(this, targets, sideEffects, true);
+    }
+
+    public boolean requiresApproval() {
+        return approvalRequired;
     }
 
     ToolTargets targets() {
@@ -112,6 +124,9 @@ public final class Tool<I extends Record, O> {
 
     O invoke(ToolContext context, String json) throws Exception {
         Objects.requireNonNull(context, "context").cancellation().throwIfCancelled();
+        if (approvalRequired) {
+            throw new IllegalStateException("Approval requires an active run");
+        }
         var input = parameters.parse(json);
         context.cancellation().throwIfCancelled();
         return checked(handler.execute(context, input));
@@ -123,7 +138,9 @@ public final class Tool<I extends Record, O> {
 
     Bound bind(ToolArguments arguments) {
         var input = parameters.bind(arguments);
-        return new Bound(parameters.values(input), context -> {
+        Supplier<Map<String, Object>> project = approvalRequired
+                ? () -> parameters.exactValues(input) : () -> parameters.values(input);
+        return new Bound(project.get(), project, context -> {
             O output = handler.execute(context, input);
             // Record the return before calling user accessors, validating or encoding the output.
             return () -> formatter.apply(checked(output));
@@ -135,7 +152,7 @@ public final class Tool<I extends Record, O> {
         Supplier<ToolResult> call(ToolContext context) throws Exception;
     }
 
-    record Bound(Map<String, Object> values, Invocation action) {
+    record Bound(Map<String, Object> values, Supplier<Map<String, Object>> current, Invocation action) {
         @Override
         public String toString() {
             return "Bound[redacted]";
@@ -187,6 +204,9 @@ public final class Tool<I extends Record, O> {
                 throw new IllegalStateException("Tool invocation failed");
             }
         });
+        if (definition.approvalRequired()) {
+            tool = tool.requiringApproval();
+        }
         if (definition.sideEffects()) {
             tool = tool.withSideEffects();
         }

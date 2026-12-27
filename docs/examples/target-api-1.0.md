@@ -173,7 +173,7 @@ if (result.status() == RunStatus.COMPLETED) {
 var writer = AgentSpec.builder().name("writer").model(model)
     .instructions("只起草邮件").build();
 var assistant = AgentSpec.builder().name("office").model(model)
-    .delegates(writer).tools(sendMail).build();
+    .delegates(writer).tools(sendMail.withSideEffects().requiringApproval()).build();
 var runtime = AgentRuntime.builder().authorization(policy)
     .approvalHandler(inbox::request).build();
 

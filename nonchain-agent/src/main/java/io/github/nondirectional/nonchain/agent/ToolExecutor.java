@@ -17,6 +17,7 @@ final class ToolExecutor implements ToolDispatcher {
     private final int parallelism;
     private final ToolEffectRecorder effectRecorder;
     private final ToolAuthorization policy;
+    private final ApprovalHandler approvals;
     private final Consumer<ToolAccess> onAttempt;
     private final List<Predicate<ToolAccess>> before;
     private final List<BiFunction<ToolAccess, ToolResult.Executed, ToolResult.Executed>> after;
@@ -29,6 +30,13 @@ final class ToolExecutor implements ToolDispatcher {
     ToolExecutor(ToolAuthorization policy, Consumer<ToolAccess> onAttempt, List<Predicate<ToolAccess>> before,
                  List<BiFunction<ToolAccess, ToolResult.Executed, ToolResult.Executed>> after, int parallelism,
                  ToolEffectRecorder effectRecorder) {
+        this(policy, onAttempt, before, after, parallelism, effectRecorder, null);
+    }
+
+    ToolExecutor(ToolAuthorization policy, Consumer<ToolAccess> onAttempt, List<Predicate<ToolAccess>> before,
+                 List<BiFunction<ToolAccess, ToolResult.Executed, ToolResult.Executed>> after, int parallelism,
+                 ToolEffectRecorder effectRecorder, ApprovalHandler approvals) {
+        this.approvals = approvals;
         this.parallelism = parallelism;
         this.effectRecorder = effectRecorder;
         this.policy = policy;
@@ -43,7 +51,7 @@ final class ToolExecutor implements ToolDispatcher {
     }
 
     ToolExecutor forChild(Delegation target, ToolAuthorization narrowed) {
-        return new ToolExecutor(narrowed, ignored -> {}, target.before, target.after, parallelism, effectRecorder);
+        return new ToolExecutor(narrowed, ignored -> {}, target.before, target.after, parallelism, effectRecorder, approvals);
     }
 
     ToolResult checkDelegation(Run run, ToolAccess raw, ToolAccess effective, ChildLink link) {
@@ -96,6 +104,7 @@ final class ToolExecutor implements ToolDispatcher {
         var selection = tool.targets();
         String target = null;
         boolean delegate = tool == run.spec.delegations().delegate();
+        boolean refreshCandidate = delegate || tool.requiresApproval();
         boolean control = DelegationCatalog.CONTROLS.contains(tool);
         var child = control ? run.children.find(fields.get("runId")) : null;
         if (control) {
@@ -111,7 +120,7 @@ final class ToolExecutor implements ToolDispatcher {
         }
 
         var raw = access(context, call, target, fields, child);
-        var stopped = checkPreparation(run, delegate, child, raw, raw);
+        var stopped = checkPreparation(run, refreshCandidate, child, raw, raw);
         if (stopped != null) {
             return new Stop(stopped);
         }
@@ -120,7 +129,7 @@ final class ToolExecutor implements ToolDispatcher {
             return new Stop(INVALID_TARGET);
         }
         var effective = access(context, call, target, bound.values(), child);
-        Supplier<ToolResult> checkAccess = () -> checkPreparation(run, delegate, child, raw, effective);
+        Supplier<ToolResult> checkAccess = () -> checkPreparation(run, refreshCandidate, child, raw, effective);
         stopped = checkAccess.get();
         if (stopped != null) {
             return new Stop(stopped);
@@ -149,14 +158,29 @@ final class ToolExecutor implements ToolDispatcher {
         if (delegate) {
             return (Action) () -> run.children.submit(step, position, this, raw, effective);
         }
-        return (Action) () -> execute(run, raw, effective, bound, pending);
+        Supplier<ToolResult> checkStart = tool.requiresApproval()
+                ? () -> checkSensitive(run, raw, effective, bound) : checkAccess;
+        if (tool.requiresApproval()) {
+            stopped = checkStart.get();
+            if (stopped == null) {
+                stopped = ToolApprovals.await(run, approvals, new ApprovalRequest(step, position, raw, effective));
+            }
+            if (stopped == null) {
+                stopped = checkStart.get();
+            }
+            if (stopped != null) {
+                return new Stop(stopped);
+            }
+        }
+        return (Action) () -> execute(run, raw, effective, bound, pending, checkStart);
     }
 
-    private ToolResult checkPreparation(Run run, boolean delegate, ChildTask child, ToolAccess raw, ToolAccess bound) {
+    private ToolResult checkPreparation(Run run, boolean refreshCandidate, ChildTask child,
+                                        ToolAccess raw, ToolAccess bound) {
         if (child != null) {
             return child.checkControl(raw, bound);
         }
-        if (delegate) {
+        if (refreshCandidate) {
             // A candidate can disappear during generation or in an earlier preparation callback.
             return checkCandidateAndCall(run, raw, bound);
         }
@@ -169,10 +193,31 @@ final class ToolExecutor implements ToolDispatcher {
         return child == null ? access : access.forChild(child.link.runId());
     }
 
+    private ToolResult checkSensitive(Run run, ToolAccess raw, ToolAccess effective, Tool.Bound bound) {
+        try {
+            // Accessors and either grant lookup can block. End with the actual operation's authorization.
+            run.requireDelegation();
+            var stopped = checkCandidateAndCall(run, raw, effective);
+            if (stopped != null) {
+                return stopped;
+            }
+            if (!ToolApprovals.unchanged(bound)) {
+                return ToolApprovals.REFUSED;
+            }
+            run.requireDelegation();
+            stopped = checkCandidateAndCall(run, raw, effective);
+            return stopped == null ? ToolApprovals.stopped(run) : stopped;
+        } catch (ChildTask.Refused denied) {
+            return ToolApprovals.REFUSED;
+        } catch (CancellationException cancelled) {
+            return callbackCancellation(run);
+        }
+    }
+
     private ToolResult execute(Run run, ToolAccess raw, ToolAccess effective, Tool.Bound bound,
-                               ToolEffect pending) {
+                               ToolEffect pending, Supplier<ToolResult> checkStart) {
         // ToolStarted listeners may have revoked access or cancelled the run.
-        var stopped = check(run, raw, effective);
+        var stopped = checkStart.get();
         if (stopped != null) {
             return stopped;
         }
@@ -181,7 +226,7 @@ final class ToolExecutor implements ToolDispatcher {
                 return new ToolResult.Failed();
             }
             // The host's durable write may block, cancel the run or change permissions.
-            stopped = check(run, raw, effective);
+            stopped = checkStart.get();
             if (stopped != null) {
                 run.state.effects.finish(run, effectRecorder, pending, ToolEffect.Status.NOT_STARTED);
                 return stopped;

@@ -71,6 +71,6 @@ var usage = response.usage();
 
 ## 工具输入与结果的 JSON 边界
 
-调用 `ToolArguments.parse(json)` 后，可先通过 `values()` 检查只读参数，再把同一个对象交给 `ToolParameters.bind`。`without` 仅去掉指定的顶层键。`ToolParameters.values(record)` 直接读取实际业务记录，便于宿主在构造器归一化内容后再次校验。只读视图保留字段和集合的迭代顺序，整数用 `BigInteger`，小数用 `BigDecimal`。
+调用 `ToolArguments.parse(json)` 后，可先通过 `values()` 检查只读参数，再把同一个对象交给 `ToolParameters.bind`。`without` 仅去掉指定的顶层键。`ToolParameters.values(record)` 直接读取实际业务记录，便于宿主在构造器归一化内容后再次校验。只读视图保留字段和集合的迭代顺序，整数用 `BigInteger`，小数用 `BigDecimal`。要区分浮点正负零时用 `ToolParameters.exactValues(record)`。它保留有限的 `Float` 和 `Double`，可供需审批的工具复核业务参数。
 
 `ToolOutput.of(Output.class).format(result)` 原样保留字符串，其他标量和记录输出为 JSON。枚举使用 `name()`，空的 `Optional` 写作 `null`。记录访问器必须可访问，动态映射中的任意宿主对象、非有限数字和超过 128 层的值会被拒绝。对象和数组各占一层，空容器也计入。参见[输出测试](src/test/java/io/github/nondirectional/nonchain/model/ToolOutputTest.java)。

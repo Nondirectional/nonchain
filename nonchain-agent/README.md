@@ -307,6 +307,46 @@ try (var runtime = AgentRuntime.builder().authorization(a -> a.toolName().equals
 
 记录只交给获准宿主。参数、调用者提供的内容和异常原文不写入操作记录，工具名称取自受信注册信息。框架不会把幂等标识写入模型请求、事件或 Trace。处理器应避免在返回值中暴露标识。参见[声明测试](src/test/java/io/github/nondirectional/nonchain/agent/SideEffectDefinitionTest.java)、[记录与撤权测试](src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecordingTest.java)和[并行恢复测试](src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecoveryTest.java)。
 
+## 让人批准敏感操作
+
+用 `requiringApproval()` 或 `@ToolDef(approvalRequired = true, ...)` 标记每次都需要审批的工具。会发信等外部写入的工具还要单独标记副作用。下面只模拟一次审批和发信，示例线程代替已经验证身份的审批人完成决定。
+
+```java
+record Mail(String to, String body) {}
+var submitted = new java.util.concurrent.CompletableFuture<ApprovalRequest>();
+var answer = new java.util.concurrent.CompletableFuture<ApprovalDecision>();
+var mail = Tool.define("send", "发信", Mail.class, String.class,
+    (host, input) -> "已受理").withSideEffects().requiringApproval();
+var model = ScriptedChatModel.of(ModelResponse.tools(List.of(
+    new ToolCall("one", "send", "{\"to\":\"team\",\"body\":\"周报\"}"))),
+    ModelResponse.text("已处理"));
+var spec = AgentSpec.builder().name("office").model(model).tools(mail).build();
+var request = RunRequest.builder().identity(new RunIdentity("team", "alice"))
+    .sessionId("mail").input("发送周报").build();
+try (var runtime = AgentRuntime.builder()
+        .authorization(a -> a.toolName().equals("send") && a.context().origin().isEmpty()
+            && (a.discovery() || "team".equals(a.arguments().get("to"))))
+        .approvalHandler(item -> {
+            submitted.complete(item);
+            return answer;
+        }).build()) {
+    var handle = runtime.start(spec, request, ignored -> {});
+    var item = submitted.join();
+    System.out.println(handle.status());
+    boolean confirmed = item.runId().equals(handle.runId())
+        && item.arguments().equals(Map.of("to", "team", "body", "周报"));
+    answer.complete(confirmed ? item.approve() : item.reject());
+    System.out.println(handle.await().status());
+}
+```
+
+输出依次为 `WAITING_APPROVAL`、`COMPLETED`。生产系统为每次请求创建独立的审批记录和异步结果。核对 `session()`、`origin()`、步骤、位置、工具、目标、原始业务参数 `rawArguments()` 和实际参数 `arguments()`。审批工具的实际参数用 `Float`、`Double` 保留浮点正负零，授权策略应同时处理原始十进制数和实际浮点数。按不可信输入展示参数与模型调用 ID。仅使用本请求生成的决定。即使内容一样，另一次调用仍须单独批准。
+
+- 宿主负责审批人身份、有效期和工单清理。`approvalHandler` 可并发调用，应立即返回异步结果。在运行占用唯一执行线程时，审批决定须由其他线程提交。`run` 会同步等待，交互应用可用默认异步 `start`，在工作线程调用 `await`。
+- 所有待决项退出前，外层句柄保持等待状态，包括子运行发起的审批。转向在下一轮处理。取消不要求审批渠道先回复。单项人工拒绝不影响同伴。已确认失去必要的委派或草稿权限时，同一运行中的其他审批也退出。`close()` 停止新的运行准入，宿主仍须处理已接收的运行。本接口仅用于进程内尚未结束的运行。
+- 人工拒绝返回 `TOOL_DENIED`。没有审批渠道、渠道失败、返回空值或决定不匹配时，返回 `TOOL_AUTH_ERROR`。审批本身不授予权限。批准后会复核工具与委派权限、绑定值和停止状态。保持输入稳定，在外部服务再次校验权限和幂等性。未开始就被拒绝的操作不会发信。已登记意图时可用 `NOT_STARTED` 确认处理器未执行。
+- 审批渠道私有信息不进入事件、会话、模型或 Trace。原工具调用和业务输出仍按既有规则处理。参见[单次审批](src/test/java/io/github/nondirectional/nonchain/agent/ToolApprovalTest.java)、[并行等待](src/test/java/io/github/nondirectional/nonchain/agent/ApprovalConcurrencyTest.java)及[后台起草与发信](src/test/java/io/github/nondirectional/nonchain/agent/DelegatedApprovalTest.java)。
+
 ## 按需加载 Skill
 
 Skill 由宿主提供可信指令。注册时指定名称、模型可见的说明和正文来源。下面的例子中，第一轮请求只带说明和无参数 Schema，模型选择简报后才读取一次正文。

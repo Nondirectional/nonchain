@@ -176,6 +176,23 @@ class ToolParametersTest {
     }
 
     @Test
+    void exactProjectionRetainsSignedZerosAndTheDecimalProjectionStaysCompatible() {
+        record Prices(float rate, double[] values) {}
+        var binding = ToolParameters.of(Prices.class);
+        var input = new Prices(-0.0f, new double[]{0.0d, -0.0d});
+        var exact = binding.exactValues(input);
+        var decimal = binding.values(input);
+        input.values()[1] = 3.0d;
+        assertEquals(-0.0f, exact.get("rate"));
+        assertEquals(List.of(0.0d, -0.0d), exact.get("values"));
+        assertEquals(new BigDecimal("0.0"), decimal.get("rate"));
+        assertEquals(List.of(new BigDecimal("0.0"), new BigDecimal("0.0")), decimal.get("values"));
+        assertThrows(UnsupportedOperationException.class, () -> ((List<?>) exact.get("values")).clear());
+        assertThrows(OutputValidationException.class,
+                () -> binding.exactValues(new Prices(0, new double[]{Double.POSITIVE_INFINITY})));
+    }
+
+    @Test
     void theAuthorizationViewAndBindingShareOneParsedObjectWithoutSharingMutableContainers() {
         record Read(Map<String, Object> data, int[] ids) {}
         var args = ToolArguments.parse("""

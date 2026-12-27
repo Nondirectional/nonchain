@@ -207,6 +207,14 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 显式等待返回后先复核，再用 `consumed.compareAndSet(false, true)` 领取。提前占用会让一次被拒的获取挡住其他获准读者。进入后置处理后，每次回调返回都要复核。此时撤权须丢弃正文并保留已领取状态，避免隐式收集再次交付。隐式拒绝用 `RunEvent.ToolDenied` 按原委派步骤和位置报告一次，不重复发布工具起止事件。用[委派撤权测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/DelegationAuthorizationTest.java)在两份授权查询期间分别撤销另一份权限，核对子模型没有收到拒绝的转向消息、下一位获准读者能领取、失去权限的回执不会写入会话。
 
+## 敏感工具的单次审批
+
+`requiringApproval()` 和 `@ToolDef(approvalRequired = true)` 只增加本次调用的批准条件。涉及外部写入时另行声明副作用。用 `ApprovalRequest` 的对象专属决定领取一次回复。即使模型重新使用调用 ID、工具和参数，也不能把上次决定交给新请求。比如后台 writer 返回草稿后，由父运行申请发信。内容变化须重新申请，发送前还须有权使用原草稿。参见[委派与发信](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/DelegatedApprovalTest.java)。
+
+先通过发现、具体动作授权与前置拦截，再向宿主提交原始字段和实际绑定值。批准返回、开始事件交付、写入外部操作意图后，均须复核来源、候选、具体参数和停止信号。对原绑定对象重新取值，递归比较字段、集合顺序和浮点正负零。只用 `Map.equals` 会忽略顺序，转成十进制会丢失负零。记录访问器和授权查询都可能阻塞，将参数检查放在两轮授权之间，以本次动作的授权收尾。登记后拦住的动作记为 `NOT_STARTED`。用[授权时序测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ApprovalAuthorizationTest.java)在回调内撤权，核对处理器零调用。最终受理仍由外部服务校验权限和幂等性。
+
+待决计数覆盖同一父运行及其子运行，在清理时归还。人工拒绝只拒绝该项，已确认失去必需的委派权限要通知同一运行和后代退出审批。早期实现只等待成功回调，遗漏了执行器拒绝调度时单独失败的从属阶段。转发异常还可能触发宿主的异常文本方法，单参数 `anyOf` 也可能继承宿主覆写的阻塞方法。用 `handle` 收敛渠道异常，仅读取从属阶段的完成状态和成功结果。可中断的限时等待由框架负责，渠道自身的 `InterruptedException` 只导致本项 `TOOL_AUTH_ERROR`。迟到回调不得捕获运行或请求，审批内容与渠道故障详情不得进入事件或 Trace。用[渠道回归测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ToolApprovalTest.java)对照真实中断、渠道中断、回调调度失败和异常文本再次抛错。
+
 ## 构建与消费验证
 
 ```sh

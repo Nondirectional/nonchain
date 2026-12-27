@@ -9,17 +9,20 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Synchronizes control decisions, never the host callbacks, provider calls or waits. */
 final class RunControl {
     final RunId id = RunId.create();
     final RunEvents events = new RunEvents();
     private final RunControl parent;
+    private final AtomicInteger approvals;
     private final CompletableFuture<RunResult> completion = new CompletableFuture<>();
     private final List<String> steering = new ArrayList<>();
     private final Set<Thread> toolWorkers = ConcurrentHashMap.newKeySet();
     private volatile RunStatus status = RunStatus.PENDING;
     private volatile boolean cancelled;
+    private volatile boolean delegationRefused;
     private volatile boolean failed;
     private volatile RuntimeException signalFailure;
     private volatile Thread runner;
@@ -32,10 +35,29 @@ final class RunControl {
 
     RunControl(RunControl parent) {
         this.parent = parent;
+        approvals = parent == null ? new AtomicInteger() : parent.approvals;
     }
 
     RunStatus status() {
-        return status;
+        var current = status;
+        return current == RunStatus.RUNNING && approvals.get() > 0 ? RunStatus.WAITING_APPROVAL : current;
+    }
+
+    void enterApproval() {
+        approvals.incrementAndGet();
+    }
+
+    void leaveApproval() {
+        approvals.decrementAndGet();
+    }
+
+    // Only the loss of an indispensable grant ends other pending approvals. A single rejection is local.
+    void refuseDelegation() {
+        delegationRefused = true;
+    }
+
+    boolean delegationRefused() {
+        return delegationRefused || (parent != null && parent.delegationRefused());
     }
 
     synchronized void begin() {

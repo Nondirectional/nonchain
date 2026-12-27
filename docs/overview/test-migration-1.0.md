@@ -66,7 +66,7 @@ git show 22c377b:chain/src/test/java/com/non/chain/agent/AgentTraceTest.java
 旧方法的迁移无法覆盖全部新要求。按[十个目标示例](../examples/target-api-1.0.md)和[最终验收场景](refactor-1.0.md#最终验收场景)补充以下检查。
 
 - P1 验证 BOM 选用、纯模型应用的依赖隔离、请求参数并发隔离以及结构化输出的解析与校验错误。
-- P2–P5 验证首个事件、唯一终态、资源所有权、会话提交冲突、跨租户记忆隔离、连续两次压缩、审批恢复和重复批准。
+- P2–P5 验证首个事件、唯一终态、资源所有权、会话提交冲突、跨租户记忆隔离、连续两次压缩、审批恢复和重复批准。P5-04 的[审批授权](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ApprovalAuthorizationTest.java)与[委派发信](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/DelegatedApprovalTest.java)同时覆盖原参数、实际绑定值和草稿权限变化。
 - P6–P7 验证同版本重复入库、重排序后第 4 名进入前 3 名、跨知识库隔离、无命中处理，以及完整应用在真实存储上的行为。
 
 ## 基线核对方法

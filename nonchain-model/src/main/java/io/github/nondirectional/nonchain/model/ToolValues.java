@@ -16,10 +16,10 @@ import java.util.Optional;
 enum ToolValues {
     ARGUMENTS, RESULT;
 
-    static Map<String, Object> arguments(OutputShape shape, Record value) {
+    Map<String, Object> arguments(OutputShape shape, Record value) {
         // ToolParameters always has a record root, projected to a map with declared string keys.
         @SuppressWarnings("unchecked")
-        var fields = (Map<String, Object>) ARGUMENTS.snapshot(shape, value);
+        var fields = (Map<String, Object>) snapshot(shape, value);
         return fields;
     }
 
@@ -140,7 +140,7 @@ enum ToolValues {
             case Long number -> BigInteger.valueOf(number);
             case BigInteger number when value.getClass() == BigInteger.class -> number;
             case BigDecimal number when value.getClass() == BigDecimal.class -> number;
-            // Keep the original floating-point representation for output, including negative zero.
+            // Retain signed zero for exact snapshots and output.
             case Float number when Float.isFinite(number) ->
                     this == RESULT ? number : new BigDecimal(number.toString());
             case Double number when Double.isFinite(number) ->

@@ -15,6 +15,9 @@ public @interface ToolDef {
     /** Record the outcome of an external operation independently of the model-visible result. */
     boolean sideEffects() default false;
 
+    /** Require a separate decision from the runtime's approval handler for every call. */
+    boolean approvalRequired() default false;
+
     /** Set together with targets to restrict one required string field. */
     String targetField() default "";
 
