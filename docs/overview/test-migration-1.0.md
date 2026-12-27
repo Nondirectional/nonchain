@@ -42,6 +42,8 @@ P6-07 将 CSV 第 602、606、608、619、623、625 行归为主动变更。系�
 
 P6-07 核对 34 项数据库用例。两个数据库分别运行[同一套会话和 Trace 契约](../../integrations/nonchain-jdbc/README.md#验证)。覆盖完整归属、版本追加、清空、幂等、跨连接回放、提交回执丢失和竞争写入。
 
+P7-01 保留第 196、479、480 行的三项行为。[组合用例](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/WorkflowAgentTraceTest.java)用真实 Agent 和委派工具验证节点归属与 JSON 往返。[应用层导出](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ApplicationTrace.java)按工作流运行 ID 与步号定位节点，用运行 ID 限定局部跨度编号。只导出树的结构。另测同名节点的并发重复执行和关闭工作流录制。
+
 `chain-example` 和 `chain-elasticsearch` 在这个基线没有执行的测试方法。`AdvancedFakeLlm`、`FakeRunLlm` 和 `TestText` 属于测试辅助代码，其中可复用的模型脚本由 P1-03 的 Testkit 承接。
 
 ## 如何处理一行

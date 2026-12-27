@@ -22,6 +22,7 @@
     <module>../integrations/nonchain-elasticsearch</module>
     <module>../nonchain-testkit</module>
     <module>../examples/model-only</module>
+    <module>../examples/quickstarts</module>
     <module>../examples/integration-tests</module>
   </modules>
 

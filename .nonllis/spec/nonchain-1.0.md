@@ -275,6 +275,14 @@ JDK 21 的 `HttpRequest.timeout` 可能在收到响应头后停止计时。只�
 
 真实数据库的[验证脚本](../../integrations/nonchain-jdbc/test-jdbc.sh)先固定本机 Docker 套接字，再创建临时容器并检查随机回环端口。仅检查 `127.0.0.1` 无法排除远程守护进程。用本机命令替身分别模拟 SSH 上下文和远程 `DOCKER_HOST`，两者都应在创建容器前退出。
 
+## 应用入口、最小依赖和跨模块追踪
+
+每个[应用入口](../../examples/quickstarts/README.md)应有一条可重复执行的命令，入口和验收测试调用相同的业务代码。选用确定性模型、合成输入和受控的失败，保留框架真实的授权、调用和状态转换。例如[审批用例](../../examples/quickstarts/agent/src/test/java/io/github/nondirectional/nonchain/examples/agent/ApprovalExampleTest.java)在收到审批请求后再读取等待状态，同时计数处理器与副作用。只观察最终正文看不出动作是否执行，也不能证明撤权有效。
+
+把所有应用放到同一个类路径会掩盖传递依赖。[应用父项目](../../examples/quickstarts/pom.xml)独立导入 BOM，按直接依赖组合拆分，子模块限制可用的仓库内依赖。单项运行只对选中模块绑定入口。构建和仓库外消费时核对 `dependency:tree -Dscope=runtime`，在临时副本添加 `nonchain-testkit` 后应被 Enforcer 拒绝。
+
+工作流的同名节点可以反复执行，局部跨度编号和模型提供的工具 ID 也会复用。[应用层关联](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ApplicationTrace.java)在节点内捕获 `WorkflowTrace.current()` 的运行 ID、步号，按已认证的会话键取回父子 Trace，用 `ChildLink` 的父运行、步号和工具位置定位委派。导出时用所属运行 ID 限定跨度编号，只保留需要的结构字段。只核对祖先类型会漏掉误挂同一步其他工具的错误，须根据实际委派位置独立取得工具跨度编号，与子运行根的父编号比较。[组合测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/WorkflowAgentTraceTest.java)覆盖同名节点、并行执行、兄弟工具位置和关闭录制。
+
 ## 构建与消费验证
 
 ```sh

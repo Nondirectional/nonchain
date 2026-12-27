@@ -2,7 +2,7 @@
 
 **宿主已有 `ChatModel` 实现时，调用模型只需引入 `nonchain-model`。** 应用自己连接 OpenAI 兼容端点时，选 `nonchain-openai`。需要工具循环、会话或委派时，选 `nonchain-agent`。
 
-本文按[重构路线图](refactor-1.0.md#模块与依赖方向)说明 1.0 的目标设计，以下模块尚未发布。当前版本请看 [0.x 安装说明](installation.md)，准备升级请看[迁移清单](#从-0x-升级)。
+本文按[重构路线图](refactor-1.0.md#模块与依赖方向)说明 1.0 的模块边界。用 [十个 Java 入口](../../examples/quickstarts/README.md)验证依赖和运行结果，升级时请看[迁移清单](#从-0x-升级)。
 
 ## 从十个场景选模块
 
@@ -65,7 +65,7 @@ flowchart LR
 ## 跨模块调用
 
 - **模型与工具**　`model` 描述工具参数和调用 ID，`agent` 持有处理器。每轮只把授权后的 Schema 交给模型，执行前再按身份、目标和参数复核。`openai` 负责转换 SDK 类型。厂商 SDK 类型只出现在适配模块中，`model` 的公开类型也不引用 Agent。
-- **工作流与 Agent**　应用在节点中调用 `AgentRuntime`，把 `RunResult` 映射为业务状态，再交给 `Workflow<S>` 路由。应用同时引入 `workflow` 和 `agent`，工作流引擎保持独立。
+- **工作流与 Agent**　应用在节点中调用 `AgentRuntime`，把 `RunResult` 映射为业务状态，再交给 `Workflow<S>` 路由。应用同时引入 `workflow` 和 `agent`，工作流引擎保持独立。[组合测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/WorkflowAgentTraceTest.java)按工作流运行 ID、节点步号和委派位置关联父子记录。
 - **文档与检索**　场景 10 由应用把文档 ID、版本和段落列表交给索引流程，引用可按段落序号定位。需要语义切分时，应用把解析结果与模型调用组合起来，基础解析无需加载模型。远端重排时，应用将候选文本交给评分服务，再按候选标识关联分数和引用。`SearchResult` 这类检索结果留在 `rag`，模型适配器无需依赖 `rag`。
 - **测试与实现**　`testkit` 直接依赖 `model`，可在 P1 编写脚本化响应。上层测试以 Maven `test` 范围引入它，在测试侧绑定 `Tool.define` 并检查 `RunResult`。`core` 与 `model` 的单元测试用模块内样例。二者若反向引入 `testkit`，即使只用于测试也会形成构建环。
 
@@ -91,7 +91,7 @@ flowchart LR
 | `chain-document` | 原来分布在 `chain` 和 `chain-document` 的 `DocumentReader` 与解析器归入 `document`。检查解析器与 OCR 运行环境。语义切分由应用另接模型。 |
 | `chain-elasticsearch` | 改用 `elasticsearch`，由它引入 `rag`。使用其他后端时只需按检索契约接入。 |
 | `chain-mysql`、`chain-postgres` | 改用 `jdbc`，宿主提供相应驱动和数据源，检查会话追加与 Trace 存储。 |
-| `chain-example` | 按场景选择所需模块。1.0 的可运行应用计划放在 `examples/`，本阶段参考的是调用草案。 |
+| `chain-example` | 按[示例目录](../../examples/quickstarts/README.md)选用应用需要的模块。示例本身不作为库安装或发布。 |
 
 ### 改写调用和扩展
 
@@ -114,4 +114,4 @@ flowchart LR
 
 升级前分别盘点会话、长期记忆、Trace 和检索索引，保留可回退的导出副本。旧的 `conversationId` 可能不足以证明租户、用户和 Agent 归属。归属不明的记录先隔离，禁止按同名会话自动合并。旧索引如果缺少来源、版本或片段位置，需要从可追溯的原文补齐或重建。
 
-本阶段不承诺旧表、序列化格式或索引可直接复用。按[路线图](refactor-1.0.md#todo-list)，P1-01 验证模块与 BOM，P7-01 验证十个应用的实际依赖，P7-04 给出正式迁移指南。
+本阶段不承诺旧表、序列化格式或索引可直接复用。按[路线图](refactor-1.0.md#todo-list)，P1-01 验证模块与 BOM，P7-01 已验证十个应用的实际依赖，P7-04 给出正式迁移指南。
