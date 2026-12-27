@@ -36,7 +36,9 @@ public final class RunRequest {
                 || input.parts().stream().allMatch(part -> part instanceof TextPart text && text.value().isBlank())) {
             throw new IllegalArgumentException("Expected a nonempty user message");
         }
-        privateContext = builder.privateContext;
+        // Resource bindings outlive individual tool calls. Close recording before the first host callback.
+        privateContext = builder.privateContext || builder.resources.values().stream()
+                .anyMatch(resource -> resource instanceof Workspace || resource instanceof LongTermMemory);
         cancellation = Objects.requireNonNull(builder.cancellation, "cancellation");
         modelCallBudget = builder.modelCallBudget;
         if (modelCallBudget < 0) {
@@ -151,7 +153,10 @@ public final class RunRequest {
             return this;
         }
 
-        /** Borrow the value for this run. Building freezes the bindings, leaving each value with its owner. */
+        /**
+         * Borrow the value for this run. Building freezes bindings without transferring ownership.
+         * Binding a Workspace or LongTermMemory makes the entire request private.
+         */
         public <T> Builder resource(ResourceKey<T> key, T value) {
             resources.put(key, Objects.requireNonNull(key, "resource key").checked(value));
             return this;

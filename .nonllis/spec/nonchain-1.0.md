@@ -177,6 +177,14 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 准备、计量和发送前要在主请求复核的前后核对摘要模型声明，最后只检查授权和取消。只有一个模型时，授权查询和能力读取相互影响。有两个模型时，主模型读取也会让摘要模型的检查过期。例如摘要窗口 100、预留 20、估算 80，主模型查询阻塞期间摘要窗口缩至 80，原先能发送的请求必须拒绝。[两个模型的交付测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SummaryHandoffTest.java)还在最后一次摘要声明读取时撤销工具权限，要求同样停止。多个服务的读取不能构成原子授权，受理时的最终准入由宿主与接收服务保证。
 
+## 个人资料的归属和写权限
+
+工作空间和长期偏好分开存储，使用租户、用户、Agent 三个字段确定归属，保留内容的来源会话和运行 ID。会话名不参与查找。例如同一用户在 `home` 记下绿茶，在 `new` 可直接读到，另一租户的同名用户读不到。按预期版本更新，遗忘后清空内容和来源并递增版本。直接删除版本会让持有初始版本零的旧请求重新写入。用[跨会话测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/PersonalContextTest.java)和[版本测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/LongTermMemoryTest.java)核对读到的内容、真实作者和竞争中获胜的版本。
+
+操作标识用于核对执行状态。若凭标识允许写入，准备和后置回调也能改变数据。写许可仅交给执行中的副作用处理器，返回时先关闭许可再记录结果。存储复核实际工具调用、操作权限和版本时，向策略传入 `context.withoutToolAccess()`。仅把参数声明为 `RunContext` 仍允许回调转型为 `ToolContext`。只检查工具拦截器会漏掉读、列举和写入时的存储策略。例如策略拒绝修改偏好时也不能借用同一许可改写文件。参见[回调与过期测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/MemoryUpdateTest.java)。
+
+写入时保留首次拒绝及其原因。只用布尔结果会把策略异常降为普通拒绝，或让自定义处理器把 `DENIED` 作为成功文本返回。用[单次拒绝测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/WritePermitTest.java)在最后一次存储检查中撤权一次，断言版本不变，拒绝码保留且后置调用为零。真实取消或操作记录故障优先，核对动作、事件和运行终态。每种独立授权场景要用新许可并检查策略调用次数，复用已被拒绝的许可会跳过下一项验证。
+
 ## 构建与消费验证
 
 ```sh

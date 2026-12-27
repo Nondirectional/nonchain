@@ -1,0 +1,12 @@
+{
+  "name": "12-27-p4-07-workspace-memory",
+  "title": "P4-07 受限工作空间和按用户隔离的长期记忆",
+  "status": "in_progress",
+  "created_at": "2026-12-27",
+  "completed_at": null,
+  "branch": "main",
+  "parent": null,
+  "notes": "",
+  "tier": "large",
+  "tier_base": "large"
+}

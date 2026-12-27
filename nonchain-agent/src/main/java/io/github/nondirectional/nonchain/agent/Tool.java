@@ -13,7 +13,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.Callable;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** A shared tool definition. Only the runtime can supply the invocation context. */
@@ -31,11 +31,12 @@ public final class Tool<I extends Record, O> {
     private final ToolTargets targets;
     private final boolean sideEffects;
     private final Class<?> outputType;
-    private final ToolOutput<O> formatter;
+    private final Function<O, ToolResult> formatter;
     private final Set<String> ignoredFields;
     private final Handler<I, O> handler;
 
-    private Tool(String name, String description, Class<I> input, Class<O> output, Handler<I, O> handler) {
+    private Tool(String name, String description, Class<I> input, Class<O> output, Handler<I, O> handler,
+                 Function<O, ToolResult> formatter) {
         this.handler = Objects.requireNonNull(handler, "handler");
         inputType = input;
         parameters = ToolParameters.of(input);
@@ -43,7 +44,7 @@ public final class Tool<I extends Record, O> {
         sideEffects = false;
         schema = new ToolSchema(name, description, parameters.schema());
         outputType = MethodType.methodType(output).wrap().returnType();
-        formatter = ToolOutput.of(output);
+        this.formatter = formatter;
         var ignored = new HashSet<>(IDENTITY_FIELDS);
         for (var component : input.getRecordComponents()) {
             ignored.remove(component.getName());
@@ -53,7 +54,23 @@ public final class Tool<I extends Record, O> {
 
     public static <I extends Record, O> Tool<I, O> define(String name, String description, Class<I> input,
                                                         Class<O> output, Handler<I, O> handler) {
-        return new Tool<>(name, description, input, output, handler);
+        var formatter = ToolOutput.of(output);
+        return new Tool<>(name, description, input, output, handler,
+                value -> new ToolResult.Success(formatter.format(value)));
+    }
+
+    /** Framework operations can preserve a store's explicit refusal. Business text remains a success. */
+    static <I extends Record> Tool<I, ToolResult> operation(String name, String description, Class<I> input,
+                                                          Handler<I, ToolResult> handler) {
+        Objects.requireNonNull(handler, "handler");
+        return new Tool<>(name, description, input, ToolResult.class, (context, arguments) -> {
+            var result = handler.execute(context, arguments);
+            // Capture the typed decision before recording the return or rechecking publication rights.
+            if (result instanceof ToolResult.Denied denied) {
+                context.denyPersonalAccess(denied.code());
+            }
+            return result;
+        }, Function.identity());
     }
 
     private Tool(Tool<I, O> source, ToolTargets targets, boolean sideEffects) {
@@ -104,16 +121,21 @@ public final class Tool<I extends Record, O> {
         return ToolArguments.parse(json).without(ignoredFields);
     }
 
-    Bound bind(ToolContext context, ToolArguments arguments) {
+    Bound bind(ToolArguments arguments) {
         var input = parameters.bind(arguments);
-        return new Bound(parameters.values(input), () -> {
+        return new Bound(parameters.values(input), context -> {
             O output = handler.execute(context, input);
             // Record the return before calling user accessors, validating or encoding the output.
-            return () -> formatter.format(checked(output));
+            return () -> formatter.apply(checked(output));
         });
     }
 
-    record Bound(Map<String, Object> values, Callable<Supplier<String>> action) {
+    @FunctionalInterface
+    interface Invocation {
+        Supplier<ToolResult> call(ToolContext context) throws Exception;
+    }
+
+    record Bound(Map<String, Object> values, Invocation action) {
         @Override
         public String toString() {
             return "Bound[redacted]";

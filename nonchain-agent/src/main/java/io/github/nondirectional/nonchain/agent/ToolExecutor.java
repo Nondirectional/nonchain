@@ -71,7 +71,7 @@ final class ToolExecutor implements ToolDispatcher {
         if (stopped != null) {
             return new Stop(stopped);
         }
-        var bound = tool.bind(context, parsed);
+        var bound = tool.bind(parsed);
         if (selection != null && !target.equals(bound.values().get(selection.field()))) {
             return new Stop(INVALID_TARGET);
         }
@@ -119,13 +119,16 @@ final class ToolExecutor implements ToolDispatcher {
                 return stopped;
             }
         }
-        var outcome = invoke(run, raw, effective, bound, pending);
-        if (!(outcome instanceof ToolResult.Executed result) || (pending == null && after.isEmpty())) {
+        // Ordinary handlers can read private records. Only effectful ones receive an operation key.
+        var personal = new ToolContext.PersonalAccess(() -> checkPersonal(run, raw, effective));
+        var outcome = invoke(run, raw, effective, bound, pending, personal);
+        if (!(outcome instanceof ToolResult.Executed result)
+                || (pending == null && after.isEmpty() && !personal.requested())) {
             return outcome;
         }
         // With transformations pending, never publish the unprocessed or partially redacted content.
         for (var transform : after) {
-            stopped = check(run, raw, effective);
+            stopped = checkPublication(run, raw, effective, personal);
             if (stopped != null) {
                 return stopped;
             }
@@ -135,7 +138,7 @@ final class ToolExecutor implements ToolDispatcher {
                 return callbackCancellation(run);
             }
         }
-        stopped = check(run, raw, effective);
+        stopped = checkPublication(run, raw, effective, personal);
         return stopped == null ? result : stopped;
     }
 
@@ -146,37 +149,66 @@ final class ToolExecutor implements ToolDispatcher {
 
     @SuppressWarnings("removal")
     private ToolResult invoke(Run run, ToolAccess raw, ToolAccess effective, Tool.Bound bound,
-                              ToolEffect pending) {
-        Supplier<String> format;
-        try {
-            format = bound.action().call();
+                              ToolEffect pending, ToolContext.PersonalAccess personal) {
+        Supplier<ToolResult> format;
+        try (personal) {
+            format = bound.action().call(new ToolContext(run, pending, personal));
         } catch (VirtualMachineError | ThreadDeath fatal) {
             throw fatal;
         } catch (Throwable failure) {
             if (pending != null) {
                 run.state.effects.finish(run, effectRecorder, pending, ToolEffect.Status.UNKNOWN);
-            } else if (failure instanceof CancellationException cancelled) {
+                return new ToolResult.Failed();
+            }
+            if (personal.stopped() != null) {
+                return resolveRefusal(run, personal.stopped());
+            }
+            if (failure instanceof CancellationException cancelled) {
                 throw cancelled;
             }
             return new ToolResult.Failed();
         }
-        if (pending != null) {
-            if (!run.state.effects.finish(run, effectRecorder, pending, ToolEffect.Status.RETURNED)) {
-                return new ToolResult.Failed();
-            }
-            // The terminal recorder may revoke access. Guard formatting and subsequent publication separately.
-            var stopped = check(run, raw, effective);
+        var refusal = personal.stopped();
+        if (pending != null && !run.state.effects.finish(run, effectRecorder, pending, ToolEffect.Status.RETURNED)) {
+            return new ToolResult.Failed();
+        }
+        if (refusal != null) {
+            return resolveRefusal(run, refusal);
+        }
+        if (pending != null || personal.requested()) {
+            // The handler or recorder can revoke access. Guard formatting and publication separately.
+            var stopped = checkPublication(run, raw, effective, personal);
             if (stopped != null) {
                 return stopped;
             }
         }
         try {
-            return new ToolResult.Success(format.get());
+            return format.get();
         } catch (VirtualMachineError | ThreadDeath | CancellationException stop) {
             throw stop;
         } catch (Throwable failure) {
             return new ToolResult.Failed();
         }
+    }
+
+    private static ToolResult resolveRefusal(Run run, ToolResult refusal) {
+        var stopped = ToolDispatcher.stopped(run);
+        return stopped == null ? refusal : stopped;
+    }
+
+    private ToolResult checkPublication(Run run, ToolAccess raw, ToolAccess effective,
+                                        ToolContext.PersonalAccess personal) {
+        return personal.requested() ? checkPersonal(run, raw, effective) : check(run, raw, effective);
+    }
+
+    private ToolResult checkPersonal(Run run, ToolAccess raw, ToolAccess effective) {
+        var candidate = new ToolAccess(new ToolContext(run), raw.toolName(), raw.target().orElse(null),
+                null, java.util.Map.of());
+        var discovery = check(run, candidate);
+        if (discovery instanceof ToolResult.Denied) {
+            return UNAVAILABLE;
+        }
+        return discovery == null ? check(run, raw, effective) : discovery;
     }
 
     private ToolResult check(Run run, ToolAccess raw, ToolAccess effective) {

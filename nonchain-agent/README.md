@@ -399,6 +399,57 @@ try (var app = AgentRuntime.builder().sessionStore(sessions)
 
 参见[资料加载与撤权](src/test/java/io/github/nondirectional/nonchain/agent/ContextProviderTest.java)、[每轮组装与历史](src/test/java/io/github/nondirectional/nonchain/agent/ContextAssemblyTest.java)和[本地兼容端点的错误回归](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderPrivacyTest.java)。
 
+## 让用户在新会话沿用偏好
+
+工作空间和长期记忆都按租户、用户和 Agent 分开，同一用户换会话时可以沿用。`PersonalContext` 只读取宿主选中的资料，先按指定顺序放入偏好，再放入文件。两类资料都进入不可信的参考消息，不会自动写进新会话。
+
+下面的宿主只批准 Alice 在 `home` 把饮品偏好设为绿茶。另开 `new` 会话后，脚本模型实际检查第二个请求中的偏好和会话边界。
+
+```java
+var owner = new RunIdentity("demo", "alice");
+var key = ResourceKey.of("preferences", LongTermMemory.class);
+var memory = LongTermMemory.inMemory((ctx, op, name) ->
+    ctx.identity().equals(owner) && ctx.session().agentId().equals("personal") && name.equals("drink")
+    && (op == PersonalDataPolicy.Operation.RECALL
+        || op == PersonalDataPolicy.Operation.REMEMBER && ctx.session().sessionId().equals("home")));
+var personal = PersonalContext.builder().memory(key, "drink").build();
+var model = ScriptedChatModel.builder().reply(ModelResponse.tools(List.of(
+    new ToolCall("save", "remember", """
+        {"key":"drink","expectedVersion":0,"text":"绿茶"}
+        """)))).reply(ModelResponse.text("已记住")).respond(call -> {
+    var messages = call.request().messages();
+    if (messages.size() != 3 || !messages.get(1).text().contains("绿茶")) {
+        throw new IllegalStateException("没有取得独立会话中的偏好");
+    }
+    return ModelResponse.text("绿茶");
+}).build();
+var assistant = AgentSpec.builder().name("personal").model(model).tools(personal.rememberTool()).build();
+var sessions = new InMemorySessionStore();
+try (var app = AgentRuntime.builder().sessionStore(sessions).contextProvider(personal)
+        .authorization(a -> a.context().session().equals(new SessionKey(owner, "personal", "home"))
+            && a.toolName().equals("remember") && a.target().filter("drink"::equals).isPresent()
+            && (a.discovery() || "绿茶".equals(a.arguments().get("text"))
+                && "0".equals(a.arguments().get("expectedVersion").toString()))).build()) {
+    var first = app.run(assistant, RunRequest.builder().identity(owner).sessionId("home")
+        .resource(key, memory).input("记住我偏好绿茶").build());
+    if (first.status() == RunStatus.COMPLETED) {
+        var next = app.run(assistant, RunRequest.builder().identity(owner).sessionId("new")
+            .resource(key, memory).input("我喜欢喝什么？").build());
+        System.out.println(next.status() + " " + next.output());
+    }
+}
+model.assertExhausted();
+```
+
+输出 `COMPLETED 绿茶`。工具注册与资料读取互相独立。只需召回时可以省去工具。开放修正或遗忘时，分别注册 `rememberTool()`、`forgetTool()`，随时复核用户对具体操作、目标、版本与内容的同意。实际应用从已验证的宿主请求取得授权，不能凭模型生成的参数判断是否已有同意。
+
+- 读取用户文件时创建 `ResourceKey.of("files", Workspace.class)`，在同一构造器上加 `.workspace(files, "SOUL.md", "USER.md", "MEMORY.md")`，并在每次请求绑定原键和存储。`Workspace.inMemory(policy)` 只操作逻辑文本文件。路径区分大小写，以斜杠分段。每段可用字母、数字、下划线、短横线和非首尾的点，须符合 Unicode NFKC。路径最长 1024 个 Java 字符，单段和偏好键最长 255 个。文件名列表仅显示同时允许列出和读取的现有文件。真实文件系统适配器还须独立限制物理根目录与符号链接。
+- 绑定任一存储即启用私密模式。`RunContext.privateContext()` 返回实际限制。读取被拒、返回的所有者或名称不符、缺少配置的资源时，资料加载以 `CONTEXT_LOAD_ERROR` 结束。普通工具读取文件、偏好和列表时，存储策略执行前后、格式化和交付前都会复核本次工具的发现权限和具体调用权限。处理器退出后只读视图也不能继续读取。自定义存储在返回个人资料前须检查 `context.canReadPersonalData()` 及自身授权。工具中单独读取文件或偏好被拒绝时，即使处理器捕获异常，内存实现仍保留原拒绝码并跳过后置改写。副作用处理器若因读取异常退出，仍按外部操作结果未知处理。列出文件时逐项过滤，隐藏的名称不影响可见条目。操作授权失败不能通过版本或写入结果探测原值。工具权限和存储权限分别检查，任一拒绝都无法写入。内存实现用于进程内验证，宿主管理生命周期、容量、持久化和清理。
+- `VersionedText` 为不可变快照，包含版本、作用域和名称。有值时还包含来源会话名和运行 ID。新名称版本为零，每次变更只接受当前版本，成功递增一次。清空后正文和来源消失，版本继续前进。文件操作使用 `write`、`delete`，偏好操作使用 `remember`、`forget`。并发冲突时工具返回 `VERSION_CONFLICT`。核实新状态和意图后再处理，不能盲目重放。会话提交和偏好更新各自生效。遗忘偏好不清理旧会话中的真实交互。摘要不会自动成为偏好。
+- 自定义写入工具须声明 `withSideEffects()`。漏掉声明时，内存存储拒绝写入，回执为 `TOOL_DENIED`，不进入后置处理。单独返回同名业务文本仍是成功。操作标识可用于核对状态，只有实际执行中的处理器持有写权限。自定义存储向授权策略传入 `context.withoutToolAccess()`，只读视图保留身份、资源、私密状态、取消信号和本次处理器的拒绝记录，不能让策略回调借用处理器进行另一笔写入。内存实现会保留工具或存储在写入时的首次拒绝。内置工具也保留自定义适配器明确返回的拒绝和资源缺失码 `TOOL_NOT_AVAILABLE`。内存存储在更新前观察到取消会安全返回，处理器正常返回时记录 `RETURNED`，动作和运行均为 `CANCELLED`。主动拒绝为 `TOOL_DENIED`，授权异常为 `TOOL_AUTH_ERROR`。后续查询恢复允许也不能抹掉拒绝或让后置处理器改写结果。存储提交前要检查 `ToolContext.canUpdatePersonalData()`、当前存储授权和预期版本。宿主负责在受理时保证授权与写入的一致性，跨服务读取没有原子保证。内存实现每次原子更新一项，多项读取不构成事务。
+
+参见[并发召回](src/test/java/io/github/nondirectional/nonchain/agent/PersonalContextTest.java)、[文件权限](src/test/java/io/github/nondirectional/nonchain/agent/WorkspaceTest.java)、[版本与遗忘](src/test/java/io/github/nondirectional/nonchain/agent/LongTermMemoryTest.java)、[写入撤权和恢复](src/test/java/io/github/nondirectional/nonchain/agent/MemoryUpdateTest.java)、[临时撤权](src/test/java/io/github/nondirectional/nonchain/agent/WritePermitTest.java)、[读取与列表](src/test/java/io/github/nondirectional/nonchain/agent/PersonalReadTest.java)、[读取撤权](src/test/java/io/github/nondirectional/nonchain/agent/PersonalReadAccessTest.java)、[隐私保护](src/test/java/io/github/nondirectional/nonchain/agent/PersonalPrivacyTest.java)和[实际请求](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderPersonalContextTest.java)。
+
 ## 每轮检查上下文预算
 
 模型窗口为 8192，预留输出 1024，可用输入为 7168。下面用固定计数演示边界。实际应用应提供适配该协议的估算器，例如 [Jtokkit 适配器](../integrations/nonchain-jtokkit/README.md)。
