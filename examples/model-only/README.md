@@ -9,7 +9,7 @@ mvn -version
 mvn -f nonchain-parent/pom.xml clean verify
 ```
 
-成功时能看到 `Model-only: 2 dimensions`。执行 `mvn clean verify` 还会验证迁移中的 0.x 测试。根构建在 JDK 11 和 17 上只包含 0.x。
+成功时能看到 `Model-only: 2 dimensions`。从仓库根目录运行 `mvn clean verify` 会检查同一组 1.0 模块和应用。两个入口都要求 JDK 21 或更高版本，编译目标为 Java 21。
 
 ## 在仓库外使用
 

@@ -48,6 +48,8 @@ P7-02 按第 23、45、46 行核对[三个原方法](../../examples/integration-
 
 `chain-example` 和 `chain-elasticsearch` 在这个基线没有执行的测试方法。`AdvancedFakeLlm`、`FakeRunLlm` 和 `TestText` 属于测试辅助代码，其中可复用的模型脚本由 P1-03 的 Testkit 承接。
 
+P7-03 移除六个旧模块的 295 个版本库文件。移除前已在 `22c377b` 的隔离副本上分别用 JDK 11、17、21 运行测试，三组报告的 628 个来源均与 CSV 一致。需要查看原方法时，在该提交按来源模块、测试类和方法名查找，例如 `git grep -n testDeserializeLegacyJsonDefaultsToLlmVisible 22c377b -- chain/src/test`。当前 617 项已能对照新测试套件，余下的第 383 行在 P7-04 验证旧消息导入。
+
 ## 如何处理一行
 
 - **保留行为**　新入口要重现旧方法验证的外部结果。例如 `AgentAuthorizationBoundaryTest.queuedSpawnRevokedBeforeWorkerStartsRunsNoChildLlmOrTool` 要在子任务启动前撤权，断言模型和工具均未执行。新入口名称可以改变。

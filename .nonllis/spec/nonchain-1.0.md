@@ -5,11 +5,13 @@ applies-to:
   - "integrations/nonchain-*/**"
   - "examples/**"
   - "pom.xml"
+  - ".github/workflows/ci.yml"
+  - "scripts/*modules.py"
 ---
 
 # Java 21 模块和依赖
 
-1.0 在 JDK 21 上从 `nonchain-parent/pom.xml` 独立构建。迁移期间根 POM 还聚合 0.x 模块，使用 JDK 11 或 17 从根构建成功只说明旧版通过。1.0 模块继承新父 POM，不能继承 0.x 的编译或发布配置。
+仓库统一在 JDK 21 上构建。根 POM 只聚合 `nonchain-parent`，也可从 `nonchain-parent/pom.xml` 独立构建同一组库和示例。编译目标为 Java 21，JDK 11 和 17 应在入口被拒绝。复核 0.x 时在历史提交的独立副本中执行，见[基线核对方法](../../docs/overview/test-migration-1.0.md#基线核对方法)。
 
 新增库时同时核对[仓库内依赖图](../../docs/overview/module-boundaries-1.0.md#仓库内依赖图)、父 POM 的模块列表和 [BOM](../../nonchain-bom/pom.xml) 的版本管理。BOM 只列库，不列示例。不要在父 POM 中反向导入继承它的 BOM，否则 Maven 无法解析项目模型。
 
@@ -291,11 +293,19 @@ JDK 21 的 `HttpRequest.timeout` 可能在收到响应头后停止计时。只�
 
 区分隐藏候选、撤销具体任务和拒绝结果交付。例如直接隐藏目标可能只覆盖 `TOOL_NOT_AVAILABLE`。保留发现能力，按 `childRunId()` 撤权，分别核对排队者零调用、已完成草稿未进入父运行。[执行控制测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/PersonalAgentControlsTest.java)还在下一步复用同一工具调用编号和参数，重新提交上一次的批准。仅重复完成同一个 `CompletableFuture` 无法验证下一次审批是否独立。
 
+## 根构建和公开类型
+
+根工程与应用跳过安装和发布。只有 [BOM](../../nonchain-bom/pom.xml) 统一管理库版本。父 POM 中额外的 `dependencyManagement` 会被 BOM 继承，单看 BOM 源文件会漏检。示例必须从父工程一直核对到五组子模块，遗漏任意一组都会让根构建静默少跑测试。用项目属性设置跳过安装与部署，禁止用插件中的 `skip` 另行覆盖。反例见[继承与聚合检查](../../scripts/test_verify_modules.py)。
+
+[模块检查](../../scripts/verify-modules.py)同时检查 POM、Java 21 类文件和公开签名。例如 `rag` 经 `model` 间接得到 `core`，仍不能在生产代码中直接引用 `core.RunId`。`model` 可在内部用 Jackson 解析，但若返回 `List<JsonFactory>`，就会强迫使用方依赖实现类型。对外使用模型协议类型，SDK 客户端注入限定在对应适配器。改动依赖时对照[检查模块边界](../../docs/overview/module-boundaries-1.0.md#检查模块边界)，核对允许关系与实际产物。
+
 ## 构建与消费验证
 
 ```sh
 mvn -f nonchain-parent/pom.xml clean verify
-mvn clean verify
+mvn -Pcoverage clean verify
+python3 scripts/verify-modules.py
+python3 scripts/test_verify_modules.py
 ```
 
 修改依赖或版本时再按[独立应用说明](../../examples/model-only/README.md#在仓库外使用)验证本地安装与仓库外消费。应用不继承库的父 POM，导入 BOM 后声明无版本的 `nonchain-model`。多模块项目在仓库内编译成功，仍可能漏装消费方需要的父 POM 或 BOM。

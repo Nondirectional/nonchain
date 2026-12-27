@@ -62,6 +62,24 @@ flowchart LR
 
 按依赖先后可以分四批构建。第一批是 `core`，第二批是 `model`、`workflow`、`document`，第三批是 `agent`、`rag`、`openai`、`jtokkit`、`testkit`，最后是 `jdbc`、`elasticsearch`。`bom` 的版本管理独立于这条编译顺序。
 
+## 检查模块边界
+
+在仓库根目录使用 JDK 21、Maven 和 Python 3 运行以下命令。第二步只用 Python 标准库与 JDK 自带的 `jdeps`，应用运行时无需 Python。
+
+```sh
+mvn -B -ntp -Pcoverage clean verify
+python3 scripts/verify-modules.py
+python3 scripts/test_verify_modules.py
+```
+
+[持续集成](../../.github/workflows/ci.yml)使用同一组命令。`coverage` 会为 11 个库生成 `target/site/jacoco/jacoco.xml`。日常开发也可用 `mvn clean verify` 省去覆盖率报告。根工程只聚合 [nonchain-parent](../../nonchain-parent/pom.xml)，安装时只写入父 POM、BOM 和各库。JDK 11 和 17 无法构建 1.0。
+
+[检查脚本](../../scripts/verify-modules.py)先核对模块列表、BOM 和生产依赖，再读取打包后的类，核对包名、Java 21 字节码与引用方向。声明是可用的上限，例如 `document` 声明了 `core`，当前实现可以暂时不用它。测试范围的依赖不计入生产关系。
+
+父 POM 的版本管理会传给 BOM，因此只有 BOM 声明库版本。五组示例都要纳入构建，示例安装和发布开关只通过 POM 属性配置。[回归用例](../../scripts/test_verify_modules.py)在内存中模拟额外的继承项、漏掉示例或覆盖安装开关，检查脚本必须拒绝这些改动。
+
+公开签名通过 `jdeps --api-only -verbose:class -filter:none` 单独核对。例如 `model` 的解析器可在内部使用 Jackson，但不能在返回值的泛型参数中暴露 Jackson。`nonchain-openai` 允许注入宿主已有的 `OpenAIClient`，其他模块不公开该 SDK。新增库或调整依赖时，请一起核对上图、POM、检查脚本与实际消费应用的依赖树。
+
 ## 跨模块调用
 
 - **模型与工具**　`model` 描述工具参数和调用 ID，`agent` 持有处理器。每轮只把授权后的 Schema 交给模型，执行前再按身份、目标和参数复核。`openai` 负责转换 SDK 类型。厂商 SDK 类型只出现在适配模块中，`model` 的公开类型也不引用 Agent。
