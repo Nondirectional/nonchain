@@ -783,3 +783,21 @@
 - 记录　保留全部原有文档页面路径，更新到 Java 21。修正 run/start 与流式输出的关系，八种组合逐一检查。首轮核实并修正 Trace、受信诊断与模型默认校验说明。第二轮通过失败断言复现溢出数值被当成文本，改为先检查原类型，补测后 78 个无效批次保持零写入。修订规范和事件表述后，在独立副本重验并由新线程终审通过。
 - 记录　dispatch: worker=0 reviewer=5 (~14m)，由主会话调研、实现、验证与收尾。
 - 待办　P7-05 构建 1.0.0 正式制品，完成独立消费、真实存储、文档和本地发行验证。
+
+
+## Session 45: P7-05 验证发布制品并完成 1.0.0 本地发布
+<!-- nonllis:session 45 -->
+
+- **Date**: 2026-12-28 · **Task**: 12-28-p7-05-local-release · **Branch**: `main`
+- 摘要　完成 Nonchain 1.0.0 本地发行配置、可复验制品、真实存储和独立应用验收，重构路线图 41 项全部通过。
+- 提交　`6dacd0a54cc0f0771e443401006186f60fef6792` build: 生成可复验的 1.0.0 本地发行包，完成 P7-05
+- 验证　JDK 21 下的 mvn -o clean verify、独立父工程、coverage、隔离安装、coverage,release 和两份 -Prelease clean install 各通过 1,010 项，方法与次数一致，零失败、零跳过。两次 JaCoCo 行覆盖率均为 7,376 / 7,686，即 95.97%。JDK 11、17 均按预期拒绝。
+- 验证　python3 scripts/verify-modules.py 核对 11 库和 388 个类，17 个模块通过严格编译。test_verify_modules.py、test_local_docker.py、test_package_release.py 分别通过 10、6、6 项。核对 22 个有效 POM 以及 13 项可安装坐标。
+- 验证　python3 scripts/package-release.py 打包和内外两层 SHA-256 校验通过，含 33 个 JAR 和 13 份 POM，两个隔离安装、组合构建和文档重建均产生相同 ZIP。独立应用从解包目录加载全部 11 个库，缺件、损坏、冲突和并发重试测试均通过。
+- 验证　bash integrations/nonchain-jdbc/test-jdbc.sh -o 在 MySQL 8.0 和 PostgreSQL 17 各通过 43 项并另复跑四轮多用户验收。bash integrations/nonchain-elasticsearch/test-elasticsearch.sh -o 通过 6 项。临时容器全部回收，原有容器集合保持不变。
+- 验证　bash examples/quickstarts/run.sh 01 至 10 离线运行通过。五组外部示例 21 项及依赖反例、628 项历史测试去向、11 个迁移反例、35 页文档、690 个链接、136 个锚点、41 项路线图和 git diff --check 均已核对。
+- 复核　independent review (acp_reviewer /root/p705_review /root/p705_final): 独立首评与全量终审通过。核对 48 个文件的最终清单、CI 与发行说明、Maven 附件和独立消费、Docker 隔离清理、全量测试、迁移记录及规范，首评文档问题已修正。
+- 记录　将 1.0.0 的分发范围限定在本地，默认跳过部署，保留项目原有许可、开发者和 SCM 元数据。固定归档时间，同名不同内容拒绝覆盖。第三方缓存排除整个项目命名空间，防止漏装父 POM 或库被旧缓存掩盖。
+- 记录　统一 Docker 本机套接字、随机回环端口和按本次容器 ID 清理的行为。首评发现模块指南未跟进 CI 组合构建，已对照 YAML 复现并修正，补充发行和存储验证规范后，按最终 48 文件清单重新全量复验。
+- 记录　dispatch: worker=0 reviewer=2 (~5m)，由主会话调研、实现、验证与收尾。
+- 待办　从归档 Git 树在独立目录重建制品，与已验收的 ZIP、摘要和运行结果比对一致后放入本机 build/releases 并标记本地 v1.0.0。不对外发布。
