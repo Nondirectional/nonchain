@@ -671,3 +671,19 @@
 - 记录　复现并修复了截窗丢失矛盾来源及非致命遥测异常。补真实 HTTP 重复文本、前后标志、枚举顺序及小数权重全链路。按旧断言更正 7 条迁移分类并更新总数。全量复验及最终复审通过。
 - 记录　dispatch: worker=0 reviewer=3 (~7m)，主会话负责调研、实现、验证与收尾。
 - 待办　P6-05 Elasticsearch 写入、召回和过滤。
+
+
+## Session 38: P6-05 Elasticsearch 入库、检索与范围过滤
+<!-- nonllis:session 38 -->
+
+- **Date**: 2026-12-28 · **Task**: 12-28-p6-05-elasticsearch · **Branch**: `main`
+- 摘要　完成授权范围内的 Elasticsearch 版本化入库、查询过滤、向量与 BM25 检索和客户端融合，逐项核验 57 条迁移。
+- 提交　`f53c7ed07ba1abf1fb3d45ab97646a11231eef2d` feat(elasticsearch): 支持版本化入库、范围过滤和混合检索，完成 P6-05
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 通过 906 项。根 mvn -o clean verify 在 JDK 11、17、21 分别通过 628、628、1534 项，专项 66 项各 5 轮和旧版 116 项均通过。
+- 验证　mvn -o -f nonchain-parent/pom.xml -pl :nonchain-elasticsearch -am clean verify 与 Javadoc 通过，RAG 121 项、ES 离线 20 项。bash integrations/nonchain-elasticsearch/test-elasticsearch.sh -o 与独立节点实测各 6 项通过。真实 ES 9.5.5 的 146 个条件与 69 段排序和来源对照通过。
+- 验证　javac --release 21 -Xlint:all -Werror、jdeps、外部 BOM 两份示例及实测读写、57 行双份测试报告、300 轮查询、5 类网络检查各 10 轮、字符边界、文档链接和 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p605_gate /root/p605_recheck /root/p605_final): 修复后独立复审与终审通过。已核对最终 38 个文件、版本与并发、作用域和字段过滤、错误处理、真实服务、迁移、依赖和规范。
+- 记录　使用固定授权范围、单条文档版本条件写、两层嵌套字段、精确余弦与 BM25，检查两路完整来源后再截窗。原始向量与归一化评分向量分别保存。
+- 记录　复现并修复窗外冲突、极值向量、完整响应超时、错误分类、过滤前维度检查与正文读写上限。宿主授权覆盖后续重构各项决策和本地提交。
+- 记录　dispatch: worker=0 reviewer=3 (~8m)，主会话调研、实现、复验和提交。
+- 待办　P6-06 带可回查来源与无命中状态的 RAG 问答。

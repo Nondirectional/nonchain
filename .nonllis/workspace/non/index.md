@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 37
+- **Total Sessions**: 38
 - **Last Active**: 2026-12-28
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~673 | Active |
+| `journal-1.md` | ~689 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 38 | 2026-12-28 | P6-05 Elasticsearch 入库、检索与范围过滤 | `f53c7ed07ba1abf1fb3d45ab97646a11231eef2d` | `main` |
 | 37 | 2026-12-28 | P6-04 召回、融合、重排和最终截断 | `f2cde8613f3dbc0b9cd6f87ab9e14077fdcf2ddd` | `main` |
 | 36 | 2026-12-28 | P6-03 版本化文档入库与批量向量化 | `d76a7f38ce10cd9fe04469fa276516ec01f292b3` | `main` |
 | 35 | 2026-12-28 | P6-02 文档解析、OCR、清洗与切分 | `f2a339942044de8bca039720223bebd12650f507` | `main` |
