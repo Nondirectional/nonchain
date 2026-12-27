@@ -64,7 +64,7 @@ for db in mysql postgres; do
         sleep 1
     done
     echo "Testing nonchain-jdbc on $db"
-    NONCHAIN_TEST_JDBC_PASSWORD="$password" mvn -B -ntp -f nonchain-parent/pom.xml -pl :nonchain-jdbc -am "$@" \
-        -Dtest=SessionStoreContractTest,TraceStoreContractTest,JdbcConcurrencyTest,JdbcFailureTest \
+    NONCHAIN_TEST_JDBC_PASSWORD="$password" mvn -B -ntp -f nonchain-parent/pom.xml -pl :integration-tests -am "$@" \
+        '-Dtest=SessionStoreContractTest,TraceStoreContractTest,JdbcConcurrencyTest,JdbcFailureTest,PersonalAgent*Test' \
         -Dsurefire.failIfNoSpecifiedTests=false "-Dnonchain.test.jdbc=$db" "-Dnonchain.test.port=${address##*:}" test
 done

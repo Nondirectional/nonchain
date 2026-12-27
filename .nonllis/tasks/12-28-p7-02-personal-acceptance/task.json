@@ -1,0 +1,12 @@
+{
+  "name": "12-28-p7-02-personal-acceptance",
+  "title": "P7-02 多用户 Personal Agent 端到端验收",
+  "status": "in_progress",
+  "created_at": "2026-12-28",
+  "completed_at": null,
+  "branch": "main",
+  "parent": null,
+  "notes": "",
+  "tier": "large",
+  "tier_base": "large"
+}

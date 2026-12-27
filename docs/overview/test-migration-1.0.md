@@ -44,6 +44,8 @@ P6-07 核对 34 项数据库用例。两个数据库分别运行[同一套会话
 
 P7-01 保留第 196、479、480 行的三项行为。[组合用例](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/WorkflowAgentTraceTest.java)用真实 Agent 和委派工具验证节点归属与 JSON 往返。[应用层导出](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ApplicationTrace.java)按工作流运行 ID 与步号定位节点，用运行 ID 限定局部跨度编号。只导出树的结构。另测同名节点的并发重复执行和关闭工作流录制。
 
+P7-02 按第 23、45、46 行核对[三个原方法](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/PersonalAgentIsolationTest.java)。第 23 行的匿名调用改为第三个已认证用户，进度只含元数据。另两项保留同名会话、子工具追踪和并发屏障，增加不同租户和 Agent 下的回查。[综合验收](../../examples/integration-tests/README.md)在三种数据库上复用同一组测试。
+
 `chain-example` 和 `chain-elasticsearch` 在这个基线没有执行的测试方法。`AdvancedFakeLlm`、`FakeRunLlm` 和 `TestText` 属于测试辅助代码，其中可复用的模型脚本由 P1-03 的 Testkit 承接。
 
 ## 如何处理一行

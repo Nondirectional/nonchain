@@ -43,7 +43,7 @@ class History {
 
 ## 验证
 
-在仓库根目录运行。第一条命令使用 H2 做离线回归。第二条只接受本机 Docker 的 Unix 套接字，拒绝 SSH 和 TCP 上下文。脚本创建临时 MySQL 和 PostgreSQL，分配回环端口与一次性账号，分别运行相同的会话、Trace、并发和故障测试，最后停止本次创建的容器。
+在仓库根目录运行。第一条命令使用 H2 做离线回归。第二条只接受本机 Docker 的 Unix 套接字，拒绝 SSH 和 TCP 上下文。脚本创建临时 MySQL 和 PostgreSQL，分配回环端口与一次性账号，在每个实例上运行 33 项会话、Trace、并发和故障测试及 10 项[多用户综合验收](../../examples/integration-tests/README.md)，最后停止本次创建的容器。
 
 ```sh
 mvn -B -f nonchain-parent/pom.xml -pl :nonchain-jdbc -am clean verify

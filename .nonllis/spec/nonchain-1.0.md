@@ -283,6 +283,14 @@ JDK 21 的 `HttpRequest.timeout` 可能在收到响应头后停止计时。只�
 
 工作流的同名节点可以反复执行，局部跨度编号和模型提供的工具 ID 也会复用。[应用层关联](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ApplicationTrace.java)在节点内捕获 `WorkflowTrace.current()` 的运行 ID、步号，按已认证的会话键取回父子 Trace，用 `ChildLink` 的父运行、步号和工具位置定位委派。导出时用所属运行 ID 限定跨度编号，只保留需要的结构字段。只核对祖先类型会漏掉误挂同一步其他工具的错误，须根据实际委派位置独立取得工具跨度编号，与子运行根的父编号比较。[组合测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/WorkflowAgentTraceTest.java)覆盖同名节点、并行执行、兄弟工具位置和关闭录制。
 
+## 多用户验收与故障时序
+
+[多用户验收](../../examples/integration-tests/README.md)同时运行同名会话，逐条核对实际进入模型的消息、工具访问的宿主资源、授权正文与元数据。只看最终回答容易漏掉临时上下文和已结束的子任务。让两位用户的四个读操作在同一屏障等待，前后比较同一对象。对两个后台目标交换提交顺序，把执行位置限制为一个，等到两个任务都已登记、仅首个模型开始，才允许它返回。用[隔离测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/PersonalAgentIsolationTest.java)验证资料继承与执行顺序无关。
+
+模型回答后才发生版本冲突时，向流式订阅者发送过正文也不能表示写入成功。[存储测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/PersonalAgentStorageTest.java)在 `ModelFinished` 的 `STOP` 分支通过另一个连接提交，再检查唯一终态、竞争方历史、已完成的工具回执和偏好来源。监听器异常会被隔离，须在回调外验证写入版本与次数。重开存储时保留同一数据库和认证归属，不能只检查进程内缓存。
+
+区分隐藏候选、撤销具体任务和拒绝结果交付。例如直接隐藏目标可能只覆盖 `TOOL_NOT_AVAILABLE`。保留发现能力，按 `childRunId()` 撤权，分别核对排队者零调用、已完成草稿未进入父运行。[执行控制测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/PersonalAgentControlsTest.java)还在下一步复用同一工具调用编号和参数，重新提交上一次的批准。仅重复完成同一个 `CompletableFuture` 无法验证下一次审批是否独立。
+
 ## 构建与消费验证
 
 ```sh
