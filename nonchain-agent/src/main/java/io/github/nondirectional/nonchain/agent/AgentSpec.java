@@ -2,6 +2,8 @@ package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.model.ChatModel;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
 /** Shareable definition. The host owns the model and must supply a concurrency-safe implementation. */
@@ -11,6 +13,7 @@ public final class AgentSpec {
     private final ChatModel model;
     private final ToolCatalog tools;
     private final SkillCatalog skills;
+    private final DelegationCatalog delegations;
     private final int maxSteps;
     private final int graceTurns;
 
@@ -21,6 +24,7 @@ public final class AgentSpec {
         tools = builder.tools;
         skills = builder.skills;
         skills.validateAgainst(tools);
+        delegations = new DelegationCatalog(builder.delegations, name, tools, skills);
         maxSteps = builder.maxSteps;
         graceTurns = builder.graceTurns;
         if (maxSteps <= 0 || graceTurns < 0 || (long) maxSteps + graceTurns > Integer.MAX_VALUE) {
@@ -53,6 +57,10 @@ public final class AgentSpec {
         return skills;
     }
 
+    public DelegationCatalog delegations() {
+        return delegations;
+    }
+
     public int maxSteps() {
         return maxSteps;
     }
@@ -67,6 +75,7 @@ public final class AgentSpec {
         private ChatModel model;
         private ToolCatalog tools = ToolCatalog.of();
         private SkillCatalog skills = SkillCatalog.of();
+        private List<Delegation> delegations = List.of();
         private int maxSteps = 10;
         private int graceTurns = 3;
 
@@ -104,6 +113,18 @@ public final class AgentSpec {
 
         public Builder skills(SkillCatalog value) {
             skills = Objects.requireNonNull(value, "skills");
+            return this;
+        }
+
+        /** Replace all delegation targets with private, independent children. */
+        public Builder delegates(AgentSpec... agents) {
+            delegations = Arrays.stream(agents).map(agent -> Delegation.to(agent).build()).toList();
+            return this;
+        }
+
+        /** Replace all targets, including per-target inheritance and additional restrictions. */
+        public Builder delegations(Delegation... targets) {
+            delegations = List.of(targets);
             return this;
         }
 

@@ -4,6 +4,7 @@ package io.github.nondirectional.nonchain.agent;
 public enum RunFailure {
     MODEL_ERROR,
     WORKER_ERROR,
+    DELEGATION_DENIED,
     SESSION_LOAD_ERROR,
     CONTEXT_LOAD_ERROR,
     MODEL_INPUT_UNMEASURABLE,

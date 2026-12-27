@@ -19,6 +19,7 @@ public final class AgentRuntime implements AutoCloseable {
     private final Telemetry telemetry;
     private final ContextProvider contextProvider;
     private final ContextCompactor compactor;
+    private final TokenBudget budget;
     private final Executor executor;
     private final Semaphore asyncSlots;
     private volatile boolean closed;
@@ -30,6 +31,7 @@ public final class AgentRuntime implements AutoCloseable {
         telemetry = builder.telemetry;
         contextProvider = builder.contextProvider;
         compactor = builder.compactor;
+        budget = builder.tokenBudget;
         executor = builder.executor;
         asyncSlots = new Semaphore(builder.maxConcurrentAsyncRuns);
     }
@@ -102,7 +104,7 @@ public final class AgentRuntime implements AutoCloseable {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(request, "request");
         return new Run(spec, request, Session.empty(SessionKey.of(spec, request)), telemetry, releaseSlot,
-                contextProvider, compactor);
+                contextProvider, compactor, budget, null);
     }
 
     public static final class Builder {

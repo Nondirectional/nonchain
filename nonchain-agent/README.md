@@ -526,6 +526,44 @@ model.assertExhausted();
 
 参见[历史窗口](src/test/java/io/github/nondirectional/nonchain/agent/ContextWindowTest.java)、[压缩顺序](src/test/java/io/github/nondirectional/nonchain/agent/ContextCompactionTest.java)、[连续摘要与失败退出](src/test/java/io/github/nondirectional/nonchain/agent/IncrementalSummaryTest.java)、[撤权与取消](src/test/java/io/github/nondirectional/nonchain/agent/CompactionGuardTest.java)、[两个模型的声明变化](src/test/java/io/github/nondirectional/nonchain/agent/SummaryHandoffTest.java)、[并发隔离](src/test/java/io/github/nondirectional/nonchain/agent/CompactionIsolationTest.java)和[本地协议验证](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderCompactionTest.java)。
 
+## 给子任务分配工作
+
+用 `delegates(writer)` 注册一个独立 Agent。可把父模型的同一实例交给它，也可以按目标指定模型、工具和步数。前台委派默认等待，用原调用 ID 回填正文。下面的例子为写作任务单独开放本次运行的参考资料。
+
+```java
+var writerModel = ScriptedChatModel.of(ModelResponse.text("周五完成演示。"));
+var writer = AgentSpec.builder().name("writer").model(writerModel)
+        .instructions("只起草周报，不发送邮件。").maxSteps(2).build();
+var draft = Delegation.to(writer).description("起草周报").inheritContext().build();
+var planner = ScriptedChatModel.of(
+        ModelResponse.tools(List.of(new ToolCall("draft", DelegationCatalog.DELEGATE, """
+                {"target":"writer","task":"用一句话概括本周进度"}
+                """))),
+        ModelResponse.text("周报草稿已就绪。"));
+var office = AgentSpec.builder().name("office").model(planner).delegations(draft).build();
+var request = RunRequest.builder().identity(new RunIdentity("org", "alice"))
+        .sessionId("week").input("准备周报").build();
+try (var runtime = AgentRuntime.builder()
+        .contextProvider(ctx -> ContextSnapshot.of("", List.of("周五完成演示")))
+        .authorization(access -> access.toolName().equals(DelegationCatalog.DELEGATE)
+                && access.target().filter("writer"::equals).isPresent()).build()) {
+    var result = runtime.run(office, request);
+    var child = result.children().getFirst();
+    if (result.status() != RunStatus.COMPLETED || child.status() != RunStatus.COMPLETED
+            || !result.runId().equals(child.link().parentRunId())) {
+        throw new AssertionError("委派未完成");
+    }
+    System.out.println(result.output());
+}
+```
+
+- **定义与授权**　委派目标必须有自己的指令。仅支持一层。模型只看到 `delegate_to_subagent` 以及获准的目标和公开描述，缺省描述为目标名。将 `target`、`task` 和可选的 `background` 作为参数。授权回调按工具名和目标检查发现、原始参数、实际绑定参数，再用 `childRunId()` 核对本次运行的记录。子工具的 `context().origin()` 带可信父子关联，仍须同时通过运行时和 `Delegation` 的授权。父级前置拦截器可以拒绝委派，子级拦截器只处理子工具。
+- **继承与恢复**　身份、资源绑定、会话名、取消信号和私密要求来自父任务。每个子任务有自己的 Agent 名和运行 ID。默认不传入父级资料。`inheritContext()` 只开放当次参考内容。`selectHistory(messages -> messages)` 会把父级真实交互提供给尚无历史的子会话，实际使用时应按需筛选。只保留选择器输入中的原消息，按原顺序排列，工具回执必须与原调用完整配对。`resumeWith(store)` 只追加子任务自己的真实交互。被选取的当次交互仍受原委派授权约束，在选择、摘要、模型准备和发送时复核。父级用户角色的 Skill 另用 `inheritUserSkills("guide")` 逐个开放，使用前复核双方权限。
+- **运行与交付**　`"background":true` 先回填子运行 ID。同一父任务的后台委派按提交顺序串行执行。压缩保留完整运行 ID，若仍超限则停止发送。父模型返回文本时，尚未交付的结果以不可信用户资料进入工作副本，后续请求重新计量。子任务未成功时只回填状态，授权拒绝只回填公开码。结果已经交付后若权限变化，停止使用该副本。父级额度不足以继续时取消剩余工作，等待实际工作线程退出。宿主的处理器要配合检查取消，已发生的外部操作仍按子运行回执核对。
+- **观察与用量**　登记委派后整个运行树按私密输入处理，模型需要支持 `PRIVATE_CONTEXT`。父级业务监听只接收自己的事件。按需用请求的 `onChildProgress(...)` 订阅安全元数据，空事件表示已提交。排队时被取消的任务只报告零步骤取消终态，开启 Trace 时保留关联的子根。多个子任务的通知可并发。父动作和子 Trace 通过 `ChildLink` 的两个运行 ID、步骤和组内位置关联，按各自会话键读取。每次运行有独立的 `modelCallBudget`，父结果的 `usage()` 已合计父子实际调用，缺失或溢出时保持未知。发送前被预算拒绝的请求不会抹掉其他调用的已知用量。
+
+参见[委派与终态](src/test/java/io/github/nondirectional/nonchain/agent/ChildRunTest.java)、[历史与权限](src/test/java/io/github/nondirectional/nonchain/agent/ChildRunContextTest.java)和[实际发送前取消](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/DelegatedModelCancellationTest.java)。
+
 ## 持久化交互
 
 `TranscriptCodec` 的 JSON 格式版本为 1，与 `Session.version()` 的并发版本分开。下面的例子保存一组工具调用和回执。

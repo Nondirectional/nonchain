@@ -110,8 +110,8 @@ final class RequestPlanner {
 
     /** Recheck the model after a policy lookup, then authorize the handoff under the final declarations. */
     private Limits confirmAccess(Run run, ModelRequest input, Limits limits) {
-        boolean measuredTools = budget != null && !input.tools().isEmpty();
-        if (!measuredTools && !run.skills.hasInstructions()) {
+        boolean measuredTools = mustCheckTools(run, input);
+        if (!measuredTools && !run.skills.hasInstructions() && run.origin == null && run.children == null) {
             return limits;
         }
         checkAccess(run, input);
@@ -131,11 +131,16 @@ final class RequestPlanner {
         }
     }
 
+    private boolean mustCheckTools(Run run, ModelRequest input) {
+        return (budget != null || run.origin != null || run.children != null) && !input.tools().isEmpty();
+    }
+
     private void checkAccess(Run run, ModelRequest input) {
-        if (budget != null && !input.tools().isEmpty() && !tools.discover(run).schemas().containsAll(input.tools())) {
+        if (mustCheckTools(run, input) && !tools.discover(run).schemas().containsAll(input.tools())) {
             throw new IllegalStateException("Tool access changed during model preparation");
         }
         run.skills.checkAccess(run);
+        run.requireDelegation();
     }
 
     /** Both the initial request and the adapter's normalized input must fit the advertised capabilities. */
@@ -162,7 +167,7 @@ final class RequestPlanner {
                 || !actions(prepared).equals(actions(request))) {
             throw new IllegalStateException("Model preparation changed the request scope");
         }
-        if (run.contextProvider != null || run.compactor != null) {
+        if (run.contextProvider != null || run.compactor != null || run.origin != null || run.children != null) {
             context.checkPrivateInput(prepared.messages());
         }
         if (budget != null && !Objects.equals(request.maxOutputTokens(), prepared.maxOutputTokens())) {

@@ -3,6 +3,7 @@ package io.github.nondirectional.nonchain.agent;
 import io.github.nondirectional.nonchain.core.RunId;
 import io.github.nondirectional.nonchain.model.TokenUsage;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -11,7 +12,13 @@ import java.util.OptionalLong;
 /** Content-bearing result for the authorized caller. A partial answer may accompany a non-success state. */
 public record RunResult(RunId runId, RunStatus status, String output, List<Step> steps,
                         Optional<TokenUsage> usage, OptionalLong contextWindow, Optional<RunFailure> failure,
-                        List<ToolEffect> effects, List<TokenEstimate> estimates) {
+                        List<ToolEffect> effects, List<TokenEstimate> estimates, List<ChildRun> children) {
+    public RunResult(RunId runId, RunStatus status, String output, List<Step> steps,
+                     Optional<TokenUsage> usage, OptionalLong contextWindow, Optional<RunFailure> failure,
+                     List<ToolEffect> effects, List<TokenEstimate> estimates) {
+        this(runId, status, output, steps, usage, contextWindow, failure, effects, estimates, List.of());
+    }
+
     public RunResult(RunId runId, RunStatus status, String output, List<Step> steps,
                      Optional<TokenUsage> usage, OptionalLong contextWindow, Optional<RunFailure> failure,
                      List<ToolEffect> effects) {
@@ -29,6 +36,13 @@ public record RunResult(RunId runId, RunStatus status, String output, List<Step>
         steps = List.copyOf(steps);
         effects = List.copyOf(effects);
         estimates = List.copyOf(estimates);
+        children = List.copyOf(children);
+        var seen = new HashSet<RunId>();
+        for (var child : children) {
+            if (!runId.equals(child.link().parentRunId()) || !seen.add(child.link().runId())) {
+                throw new IllegalArgumentException("Unrelated or duplicate child run");
+            }
+        }
         int lastStep = 0;
         for (var estimate : estimates) {
             if (estimate.step() < lastStep || estimate.step() > (long) steps.size() + 1) {
@@ -50,6 +64,24 @@ public record RunResult(RunId runId, RunStatus status, String output, List<Step>
         if (!status.terminal() || (status == RunStatus.FAILED) != failure.isPresent()) {
             throw new IllegalArgumentException("Inconsistent run status or failure");
         }
+    }
+
+    RunResult withChildren(List<ChildRun> results) {
+        if (results.isEmpty()) {
+            return this;
+        }
+        var total = usage;
+        for (var child : results) {
+            if (child.modelCalls() > 0) {
+                // A missing report on a real call makes the aggregate unknown. A rejected request adds nothing.
+                try {
+                    total = total.flatMap(parent -> child.usage().map(parent::plus));
+                } catch (ArithmeticException overflow) {
+                    total = Optional.empty();
+                }
+            }
+        }
+        return new RunResult(runId, status, output, steps, total, contextWindow, failure, effects, estimates, results);
     }
 
     @Override

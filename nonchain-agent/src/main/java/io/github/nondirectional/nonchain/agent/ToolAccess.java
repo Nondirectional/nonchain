@@ -1,5 +1,7 @@
 package io.github.nondirectional.nonchain.agent;
 
+import io.github.nondirectional.nonchain.core.RunId;
+
 import java.util.Map;
 import java.util.Optional;
 
@@ -9,14 +11,30 @@ public final class ToolAccess {
     private final String toolName;
     private final String target;
     private final String callId;
+    private final RunId childRunId;
     private final Map<String, Object> arguments;
 
     ToolAccess(ToolContext context, String toolName, String target, String callId, Map<String, Object> arguments) {
+        this(context, toolName, target, callId, arguments, null);
+    }
+
+    private ToolAccess(ToolContext context, String toolName, String target, String callId,
+                       Map<String, Object> arguments, RunId childRunId) {
+        this.childRunId = childRunId;
         this.context = context;
         this.toolName = toolName;
         this.target = target;
         this.callId = callId;
         this.arguments = arguments;
+    }
+
+    ToolAccess forChild(RunId id) {
+        return new ToolAccess(context, toolName, target, callId, arguments, id);
+    }
+
+    /** Present when authorizing a concrete child record owned by this run. */
+    public Optional<RunId> childRunId() {
+        return Optional.ofNullable(childRunId);
     }
 
     public ToolContext context() {

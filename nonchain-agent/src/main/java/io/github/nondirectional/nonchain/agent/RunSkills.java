@@ -7,6 +7,7 @@ import io.github.nondirectional.nonchain.model.ToolCall;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -14,6 +15,30 @@ import java.util.concurrent.ConcurrentHashMap;
 final class RunSkills {
     private final Map<String, Loaded> pending = new ConcurrentHashMap<>();
     private final List<Insertion> active = new ArrayList<>();
+    private final List<Inherited> inherited = new ArrayList<>();
+
+    List<Loaded> selected(Set<String> names) {
+        return active.stream().map(Insertion::loaded)
+                .filter(loaded -> loaded.skill.userMessage() && names.contains(loaded.skill.name())).toList();
+    }
+
+    void inherit(Run parent, Run child, List<Loaded> selected, ToolAuthorization policy) {
+        var context = new ToolContext(child);
+        for (var item : selected) {
+            var name = item.skill.name();
+            var call = item.permission.execution.callId().orElseThrow();
+            var permission = new Permission(policy, new ToolAccess(context, name, null, null, Map.of()),
+                    new ToolAccess(context, name, null, call, Map.of()));
+            var grant = new Inherited(parent, item, permission);
+            if (grant.allowed(child)) {
+                inherited.add(grant);
+            }
+        }
+    }
+
+    List<Message> inheritedInstructions() {
+        return inherited.stream().map(entry -> entry.item.instruction(false)).toList();
+    }
 
     ToolDispatcher.Stop activate(Run run, ToolCall call, Skill skill, ToolAuthorization policy) {
         Skill.validateArguments(call.arguments());
@@ -56,6 +81,7 @@ final class RunSkills {
     }
 
     void retainAuthorized(Run run, ModelRequest original) {
+        inherited.removeIf(entry -> !entry.allowed(run));
         active.removeIf(entry -> !entry.loaded.visible(original) || entry.loaded.permission.check(run) != null);
     }
 
@@ -75,7 +101,7 @@ final class RunSkills {
     }
 
     boolean hasInstructions() {
-        return !active.isEmpty();
+        return !active.isEmpty() || !inherited.isEmpty();
     }
 
     boolean hasSystemInstruction() {
@@ -84,6 +110,11 @@ final class RunSkills {
 
     /** Capability reads and preparation run host code. Do not hand off a stale copy after revocation. */
     void checkAccess(Run run) {
+        for (var entry : inherited) {
+            if (!entry.allowed(run)) {
+                throw new IllegalStateException("Inherited skill access changed during model preparation");
+            }
+        }
         for (var entry : active) {
             if (entry.loaded.permission.check(run) != null) {
                 throw new IllegalStateException("Skill access changed during model preparation");
@@ -108,7 +139,20 @@ final class RunSkills {
         }
     }
 
-    private record Loaded(Skill skill, String body, Permission permission) {
+    private record Inherited(Run parent, Loaded item, Permission permission) {
+        boolean allowed(Run child) {
+            return parentAllows() && permission.check(child) == null && parentAllows();
+        }
+
+        private boolean parentAllows() {
+            var hidden = TraceScope.hideForeign(parent.id);
+            try (hidden) {
+                return item.permission.check(parent) == null;
+            }
+        }
+    }
+
+    record Loaded(Skill skill, String body, Permission permission) {
         boolean visible(ModelRequest request) {
             return request.tools().stream().anyMatch(schema -> schema.name().equals(skill.name()));
         }

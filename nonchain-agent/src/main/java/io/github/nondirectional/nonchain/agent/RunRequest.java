@@ -26,6 +26,7 @@ public final class RunRequest {
     private final Consumer<RunNotice> noticeSink;
     private final boolean allowContentRecording;
     private final Consumer<RunEvent> events;
+    private final Consumer<ChildProgress> childProgress;
     private final Map<ResourceKey<?>, Object> resources;
 
     private RunRequest(Builder builder) {
@@ -50,6 +51,7 @@ public final class RunRequest {
         noticeSink = builder.noticeSink;
         allowContentRecording = builder.allowContentRecording && !privateContext;
         events = builder.events;
+        childProgress = builder.childProgress;
         resources = Map.copyOf(builder.resources);
     }
 
@@ -117,6 +119,23 @@ public final class RunRequest {
         return events;
     }
 
+    void report(ChildProgress progress) {
+        if (childProgress != null) {
+            Observers.deliver(() -> childProgress.accept(progress));
+        }
+    }
+
+    RunRequest child(Delegation target, String task, CancellationToken signal, Consumer<RunEvent> listener) {
+        var builder = builder().identity(identity).sessionId(sessionId).input(task).privateContext(true)
+                .modelCallBudget(target.modelCallBudget).cancellation(signal).onEvent(listener);
+        builder.resources.putAll(resources);
+        if (streaming()) {
+            // Preserve the transport, never forward raw child deltas to the parent's output channels.
+            builder.onText(ignored -> {});
+        }
+        return builder.build();
+    }
+
     public static final class Builder {
         private RunIdentity identity;
         private String sessionId;
@@ -130,6 +149,7 @@ public final class RunRequest {
         private Consumer<RunNotice> noticeSink;
         private boolean allowContentRecording;
         private Consumer<RunEvent> events = ignored -> {};
+        private Consumer<ChildProgress> childProgress;
         private final Map<ResourceKey<?>, Object> resources = new HashMap<>();
 
         private Builder() {}
@@ -209,6 +229,12 @@ public final class RunRequest {
         /** Receive progress from the start, independently of the chosen model transport. */
         public Builder onEvent(Consumer<RunEvent> listener) {
             events = Objects.requireNonNull(listener, "event listener");
+            return this;
+        }
+
+        /** Subscribe separately to child metadata. Concurrent children can report on different threads. */
+        public Builder onChildProgress(Consumer<ChildProgress> listener) {
+            childProgress = Objects.requireNonNull(listener, "child progress");
             return this;
         }
 

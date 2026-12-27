@@ -4,19 +4,16 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** An immutable, ordered catalog. Registration alone never grants discovery or activation. */
 public final class SkillCatalog {
-    private static final String DELEGATE = "delegate_to_subagent";
-    private static final Set<String> RESERVED = Set.of(DELEGATE, "get_subagent_result", "steer_subagent");
     private final Map<String, Skill> byName;
     private final List<String> names;
 
     private SkillCatalog(List<Skill> skills) {
         var registered = new LinkedHashMap<String, Skill>();
         for (var skill : skills) {
-            if (RESERVED.contains(skill.name()) || registered.putIfAbsent(skill.name(), skill) != null) {
+            if (DelegationCatalog.RESERVED.contains(skill.name()) || registered.putIfAbsent(skill.name(), skill) != null) {
                 throw conflict(skill.name());
             }
         }
@@ -48,7 +45,7 @@ public final class SkillCatalog {
         for (var schema : tools.schemas()) {
             taken.add(schema.name());
         }
-        var delegate = tools.find(DELEGATE);
+        var delegate = tools.find(DelegationCatalog.DELEGATE);
         if (delegate != null && delegate.targets() != null) {
             taken.addAll(delegate.targets().names());
         }

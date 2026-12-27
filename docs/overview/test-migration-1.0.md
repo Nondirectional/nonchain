@@ -4,11 +4,11 @@
 
 | 来源模块 | 测试类 | 保留行为 | 主动变更 | 淘汰旧入口 | 方法总数 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `chain` | 52 | 321 | 162 | 10 | 493 |
+| `chain` | 52 | 307 | 176 | 10 | 493 |
 | `chain-document` | 18 | 99 | 2 | 0 | 101 |
 | `chain-mysql` | 2 | 12 | 5 | 0 | 17 |
 | `chain-postgres` | 2 | 12 | 5 | 0 | 17 |
-| **合计** | **74** | **444** | **174** | **10** | **628** |
+| **合计** | **74** | **430** | **188** | **10** | **628** |
 
 P3-01 将 `ToolRegistryTest.annotationListGeneratesArrayItemsNumber` 归为主动变更。旧版为 `List<Integer>` 生成的 `number` 允许小数，1.0 改用 `integer`，与实际绑定一致。`List<Double>` 的元素类型仍为 `number`。
 
@@ -21,6 +21,8 @@ P4-02 将 `MessageSerializerTest` 中直接读取无版本用户消息、带工�
 P4-04 将 `AgentContextProviderTest.referenceRolesAreStructuralAndAuthorizationStillRejectsTheSimulatedCall` 归为主动变更。1.0 的 `RunRequest` 只接收用户输入。原来由调用者传入的两条系统消息改由受信的平台与 Agent 提供。两处模型能力声明都支持多系统消息时分别传入，否则按平台在先的顺序合并。用户可编辑资料仍只通过用户角色的 JSON 列表传递，伪造的角色和指令不能授予工具权限。
 
 P4-05 将 `AgentContextPrivacyTest.neutralizesProviderEstimatorModelAndParallelInterceptorDiagnostics`、`AgentTokenBudgetTest.permitsExactInputLimitAndKeepsBudgetOnlyContentEvents` 与 `AbstractOpenAILLMAgentRequestTest.appliesCapToBothTransportsAndSuppressesBothCallbacksForOnlyPrivateCalls` 归为主动变更。1.0 将拦截器故障隔离到本次工具调用，文本与思考增量通过授权的独立接收器交付，公开事件不含正文。共享模型配置在创建时就拒绝非法默认上限。私密观察限制、刚好达限与两条传输路径的单次预留仍逐项验证。
+
+P5-01 将 CSV 第 35、118、119、124、128、133–137、139、142–144 行的十四个用例归为主动变更。子工具与 Skill 重名时在构建阶段拒绝。前台和后台都要显式选择父历史，默认不传。每个 AgentSpec 都要声明模型。要共享父模型时，宿主把同一实例交给父子定义。父进度只公开外层动作位置，子进度单独订阅，正文与思考增量仍只进入获准的输出通道。用量和窗口在运行结果与 Trace 中核对。父子运行各自保存 Trace，通过运行 ID、父步骤及动作位置关联。Skill 分别配置角色。历史选择器仅可选取真实交互，原调用和回执按顺序保留或整组移除。拒绝委派时只回填公开码。
 
 `chain-example` 和 `chain-elasticsearch` 在这个基线没有执行的测试方法。`AdvancedFakeLlm`、`FakeRunLlm` 和 `TestText` 属于测试辅助代码，其中可复用的模型脚本由 P1-03 的 Testkit 承接。
 

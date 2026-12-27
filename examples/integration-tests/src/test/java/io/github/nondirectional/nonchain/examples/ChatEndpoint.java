@@ -18,13 +18,23 @@ final class ChatEndpoint implements AutoCloseable {
     private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
     private final boolean reject;
     private final String answerJson;
+    private final String toolJson;
 
     ChatEndpoint(boolean reject) throws IOException {
         this(reject, "answer");
     }
 
     ChatEndpoint(boolean reject, String answer) throws IOException {
+        this(reject, answer, null);
+    }
+
+    static ChatEndpoint firstTool(String name) throws IOException {
+        return new ChatEndpoint(false, "done", name);
+    }
+
+    private ChatEndpoint(boolean reject, String answer, String toolName) throws IOException {
         this.reject = reject;
+        toolJson = toolName == null ? null : mapper.writeValueAsString(toolName);
         answerJson = mapper.writeValueAsString(answer);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/chat/completions", this::handle);
@@ -47,6 +57,17 @@ final class ChatEndpoint implements AutoCloseable {
             String content;
             if (reject) {
                 content = "{\"error\":{\"message\":\"secret-error secret-reference secret-input\"}}";
+            } else if (toolJson != null && requests.size() == 1) {
+                var call = """
+                        {"index":0,"id":"wire","type":"function","function":{"name":%s,"arguments":"{}"}}""".formatted(toolJson);
+                content = stream ? """
+                        data: {"choices":[{"index":0,"delta":{"tool_calls":[%s]},"finish_reason":"tool_calls"}]}
+
+                        data: [DONE]
+
+                        """.formatted(call) : """
+                        {"choices":[{"index":0,"message":{"role":"assistant","tool_calls":[%s]},"finish_reason":"tool_calls"}]}
+                        """.formatted(call);
             } else if (stream) {
                 content = """
                         data: {"choices":[{"index":0,"delta":{"content":%s},"finish_reason":"stop"}]}

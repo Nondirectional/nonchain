@@ -2,13 +2,18 @@ package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.core.CancellationToken;
 import io.github.nondirectional.nonchain.core.RunId;
+import io.github.nondirectional.nonchain.model.Message;
 import io.github.nondirectional.nonchain.model.ModelDelta;
+
+import java.util.List;
 
 /** Execution-local scope. Never installed in a thread local or retained by a shared definition. */
 final class Run {
-    final RunControl control = new RunControl();
+    final RunControl control;
+    final ChildRuns children;
+    final ChildTask origin;
     final RunSkills skills = new RunSkills();
-    final RunId id = control.id;
+    final RunId id;
     final AgentSpec spec;
     final RunRequest request;
     final ContextProvider contextProvider;
@@ -17,6 +22,7 @@ final class Run {
     ContextSelection selection = ContextSelection.FULL;
     ContextSnapshot context = ContextSnapshot.empty();
     Session session;
+    List<Message> inheritedHistory = List.of();
     final RunState state;
     final RunRecorder recorder;
     final CancellationToken cancellation;
@@ -33,19 +39,33 @@ final class Run {
 
     Run(AgentSpec spec, RunRequest request, Session session, Telemetry telemetry, Runnable releaseSlot,
         ContextProvider contextProvider, ContextCompactor compactor) {
+        this(spec, request, session, telemetry, releaseSlot, contextProvider, compactor, null, null);
+    }
+
+    Run(AgentSpec spec, RunRequest request, Session session, Telemetry telemetry, Runnable releaseSlot,
+        ContextProvider contextProvider, ContextCompactor compactor, TokenBudget budget, ChildTask origin) {
+        this.origin = origin;
+        control = origin == null ? new RunControl() : origin.control;
+        id = control.id;
+        children = spec.delegations().names().isEmpty() ? null : new ChildRuns(this, telemetry, budget);
         this.compactor = compactor;
         this.contextProvider = contextProvider;
-        privateContext = compactor != null || contextProvider != null || request.privateContext();
+        privateContext = children != null || origin != null || compactor != null || contextProvider != null
+                || request.privateContext();
         this.spec = spec;
         this.request = request;
         this.session = owned(SessionKey.of(spec, request), session);
-        state = new RunState(spec, request);
+        state = new RunState(spec, request, children);
         recorder = new RunRecorder(id, this.session.key(), telemetry,
                 !privateContext && request.allowContentRecording());
         this.releaseSlot = releaseSlot;
         cancellation = control.combine(request.cancellation());
         workerCancellation = control.workerSignal(request.cancellation());
         control.events.subscribe(request.events());
+    }
+
+    List<Message> history() {
+        return inheritedHistory.isEmpty() ? session.transcript().entries() : inheritedHistory;
     }
 
     /** Only the driver may replace the initial snapshot, before admitting any step. */
@@ -70,6 +90,15 @@ final class Run {
         return control.signalFailure();
     }
 
+    void requireDelegation() {
+        if (children != null) {
+            children.requireDeliveredAccess();
+        }
+        if (origin != null) {
+            origin.requireAccess();
+        }
+    }
+
     void emit(RunEvent event) {
         control.events.publish(event);
     }
@@ -78,7 +107,14 @@ final class Run {
         if (control.closeControls()) {
             result = state.finish(id, RunStatus.CANCELLED);
         }
-        recorder.finish(result);
+        if (children != null) {
+            var summaries = children.finish();
+            if (!control.cancelled() && state.effects.failure() != null) {
+                result = state.fail(id, state.effects.failure());
+            }
+            result = result.withChildren(summaries);
+        }
+        recorder.finish(result, origin == null ? null : origin.link);
         return control.complete(result, releaseSlot);
     }
 

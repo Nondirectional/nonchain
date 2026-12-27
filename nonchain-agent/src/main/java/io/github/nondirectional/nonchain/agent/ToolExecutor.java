@@ -37,6 +37,42 @@ final class ToolExecutor implements ToolDispatcher {
         this.after = List.copyOf(after);
     }
 
+    ToolAuthorization restrictedTo(ChildTask task) {
+        return access -> task.check() == null && policy.allows(access)
+                && task.target.authorization.allows(access) && policy.allows(access) && task.check() == null;
+    }
+
+    ToolExecutor forChild(Delegation target, ToolAuthorization narrowed) {
+        return new ToolExecutor(narrowed, ignored -> {}, target.before, target.after, parallelism, effectRecorder);
+    }
+
+    ToolResult checkDelegation(Run run, ToolAccess raw, ToolAccess effective, ChildLink link) {
+        var stopped = checkPersonal(run, raw, effective);
+        return stopped == null ? check(run, raw.forChild(link.runId()), effective.forChild(link.runId())) : stopped;
+    }
+
+    @SuppressWarnings("removal")
+    ToolResult publishChild(ChildTask task, Run parent, ToolAccess access, String output) {
+        ToolResult.Executed result = new ToolResult.Success(output);
+        for (var transform : after) {
+            var stopped = task.check();
+            if (stopped != null) {
+                return stopped;
+            }
+            try {
+                result = Objects.requireNonNull(transform.apply(access, result));
+            } catch (CancellationException cancelled) {
+                return callbackCancellation(parent);
+            } catch (VirtualMachineError | ThreadDeath fatal) {
+                throw fatal;
+            } catch (Throwable failure) {
+                return new ToolResult.Failed();
+            }
+        }
+        var stopped = task.check();
+        return stopped == null ? result : stopped;
+    }
+
     @Override
     public Snapshot discover(Run run) {
         var discovery = ToolDiscovery.collect(run, policy);
@@ -97,6 +133,9 @@ final class ToolExecutor implements ToolDispatcher {
             }
         } catch (CancellationException cancelled) {
             return new Stop(callbackCancellation(run));
+        }
+        if (tool == run.spec.delegations().delegate()) {
+            return (Action) () -> run.children.submit(step, position, this, raw, effective);
         }
         return (Action) () -> execute(run, raw, effective, bound, pending);
     }

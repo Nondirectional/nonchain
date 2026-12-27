@@ -5,14 +5,19 @@ import io.github.nondirectional.nonchain.model.Message;
 import io.github.nondirectional.nonchain.model.TokenUsage;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 
 /** Owned by the thread advancing one run. Results receive a snapshot. */
 final class RunState {
     final RunEffects effects = new RunEffects();
     private final String instructions;
+    private final ChildRuns children;
+    private final Set<Message> receipts;
     // Only this run's interactions and temporary prompts. Prior conversations stay in the loaded Session.
     private final List<Message> messages = new ArrayList<>();
     private final List<Message> additions = new ArrayList<>();
@@ -23,8 +28,11 @@ final class RunState {
     private OptionalLong window = OptionalLong.empty();
     private String output = "";
     private StringBuilder inFlight;
+    private boolean joined;
 
-    RunState(AgentSpec spec, RunRequest request) {
+    RunState(AgentSpec spec, RunRequest request, ChildRuns children) {
+        this.children = children;
+        receipts = children == null ? Set.of() : Collections.newSetFromMap(new IdentityHashMap<>());
         instructions = spec.instructions();
         interact(request.input());
     }
@@ -72,6 +80,28 @@ final class RunState {
         }
     }
 
+    /** Delivery is temporary context. The original call and its immediate reply are already paired. */
+    void join(ChildLink link, ToolResult result) {
+        String outcome = switch (result) {
+            case ToolResult.Success ignored -> "COMPLETED";
+            case ToolResult.Failed ignored -> "FAILED";
+            case ToolResult.Denied ignored -> "DENIED";
+            case ToolResult.Cancelled ignored -> "CANCELLED";
+        };
+        String value = switch (result) {
+            case ToolResult.Executed executed -> executed.content();
+            case ToolResult.Denied denied -> denied.code().name();
+            case ToolResult.Cancelled ignored -> "TOOL_CANCELLED";
+        };
+        messages.add(Message.user("[Delegated result]\n"
+                + StoredJson.write(List.of(link.runId().toString(), outcome, value))));
+        joined = true;
+    }
+
+    boolean hasJoinedResults() {
+        return joined;
+    }
+
     void wrapUp() {
         messages.add(Message.user("已达轮数上限，请立即收尾输出最终结果。"));
     }
@@ -92,6 +122,10 @@ final class RunState {
         return steps.size() + summaryCalls;
     }
 
+    int attemptedCalls() {
+        return modelCalls() + (inFlight == null ? 0 : 1);
+    }
+
     void recordSummary(Optional<TokenUsage> reported) {
         addUsage(reported);
         summaryCalls++;
@@ -105,6 +139,10 @@ final class RunState {
         }
     }
 
+    boolean isBackgroundReceipt(Message message) {
+        return receipts.contains(message);
+    }
+
     void record(Step step) {
         if (step.number() != completedSteps() + 1) {
             throw new IllegalStateException("Out-of-order step");
@@ -113,8 +151,13 @@ final class RunState {
         addUsage(response.usage());
         steps.add(step);
         interact(response.asMessage());
-        for (var action : step.toolResults()) {
-            interact(action.asMessage());
+        for (int i = 0; i < step.toolResults().size(); i++) {
+            var message = step.toolResults().get(i).asMessage();
+            // Later calls can reuse the same ID and content. Protect only this exact receipt.
+            if (children != null && children.isReceipt(step.number(), i + 1, message.text())) {
+                receipts.add(message);
+            }
+            interact(message);
         }
         if (!response.text().isEmpty()) {
             output = response.text();

@@ -25,9 +25,8 @@ final class RunEffects {
         var outcome = pending.withStatus(status);
         operations.put(pending.index(), outcome);
         if (status == ToolEffect.Status.UNKNOWN) {
-            unknown = true;
             // Stop peers before either host callback can block.
-            run.control.failWorkers();
+            stopTree(run, false);
         }
         run.observeCancellation();
         return record(run, recorder, outcome);
@@ -52,8 +51,19 @@ final class RunEffects {
     }
 
     private void stop(Run run) {
-        recordError = true;
+        stopTree(run, true);
+    }
+
+    void stopTree(Run run, boolean recording) {
+        if (recording) {
+            recordError = true;
+        } else {
+            unknown = true;
+        }
         run.control.failWorkers();
+        if (run.origin != null) {
+            run.origin.stopEffects(recording);
+        }
     }
 
     RunFailure failure() {

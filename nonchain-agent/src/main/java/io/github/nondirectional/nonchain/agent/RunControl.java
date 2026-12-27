@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 final class RunControl {
     final RunId id = RunId.create();
     final RunEvents events = new RunEvents();
+    private final RunControl parent;
     private final CompletableFuture<RunResult> completion = new CompletableFuture<>();
     private final List<String> steering = new ArrayList<>();
     private final Set<Thread> toolWorkers = ConcurrentHashMap.newKeySet();
@@ -24,6 +25,14 @@ final class RunControl {
     private volatile Thread runner;
     private RunResult finishing;
     private boolean closing;
+
+    RunControl() {
+        this(null);
+    }
+
+    RunControl(RunControl parent) {
+        this.parent = parent;
+    }
 
     RunStatus status() {
         return status;
@@ -171,10 +180,16 @@ final class RunControl {
 
     void enterToolWorker() {
         toolWorkers.add(Thread.currentThread());
+        if (parent != null) {
+            parent.enterToolWorker();
+        }
     }
 
     void leaveToolWorker() {
         toolWorkers.remove(Thread.currentThread());
+        if (parent != null) {
+            parent.leaveToolWorker();
+        }
     }
 
     RunResult await() {

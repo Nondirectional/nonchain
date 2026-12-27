@@ -19,7 +19,7 @@ record SummaryInput(ConversationSummary previous, int historyEnd, List<Message> 
 
     static SummaryInput collect(Run run, int historyEnd, ConversationSummary previous) {
         int historyStart = previous == null ? 0 : previous.historyEnd();
-        var history = run.session.transcript().entries().subList(historyStart, historyEnd);
+        var history = run.history().subList(historyStart, historyEnd);
         int skip = previous == null ? 0 : previous.toolGroups();
         var current = run.state.messages();
         var groups = new ArrayList<Message>();
@@ -37,8 +37,9 @@ record SummaryInput(ConversationSummary previous, int historyEnd, List<Message> 
         return new SummaryInput(previous, historyEnd, history, count, List.copyOf(groups));
     }
 
-    boolean canReduce() {
-        return !history.isEmpty() || newGroups.stream().anyMatch(ContextSelection::canSummarizeResult);
+    boolean canReduce(RunState state) {
+        return !history.isEmpty() || newGroups.stream()
+                .anyMatch(message -> ContextSelection.canSummarizeResult(message, state));
     }
 
     /** Stop at the last answer before any media. A text summary must not silently drop images or encode their URLs. */

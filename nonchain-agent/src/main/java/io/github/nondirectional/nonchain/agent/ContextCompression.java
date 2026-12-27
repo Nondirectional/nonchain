@@ -17,7 +17,7 @@ final class ContextCompression {
     ContextCompression(Run run, RequestPlanner.Measurement initial) {
         this.run = run;
         policy = run.compactor;
-        historyEnd = SummaryInput.olderTurns(run.session.transcript().entries(), policy.recentTurns);
+        historyEnd = SummaryInput.olderTurns(run.history(), policy.recentTurns);
         selection = run.selection;
         measurement = initial;
     }
@@ -67,7 +67,7 @@ final class ContextCompression {
                            RequestPlanner.PrimaryChecks checks) {
         var input = SummaryInput.collect(run, historyEnd, selection.summary());
         // Leave one invocation for the primary request.
-        if (!input.canReduce() || run.request.modelCallBudget() - run.state.modelCalls() < 2) {
+        if (!input.canReduce(run.state) || run.request.modelCallBudget() - run.state.modelCalls() < 2) {
             return;
         }
         passes++;
@@ -101,10 +101,10 @@ final class ContextCompression {
     }
 
     private void shortenResults(Function<ContextSelection, RequestPlanner.Measurement> measure) {
-        var history = run.session.transcript().entries();
+        var history = run.history();
         var current = run.state.messages();
         var next = selection.abbreviate(historyEnd, current.size(), policy.toolExcerpt);
-        if (!next.current(current).equals(selection.current(current))
+        if (!next.current(current, run.state).equals(selection.current(current, run.state))
                 || !next.history(history).equals(selection.history(history))) {
             apply(next, measure);
         }

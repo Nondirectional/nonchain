@@ -61,6 +61,9 @@ final class RunEngine {
             if (stopped && signalFailure == null) {
                 return run.state.finish(run.id, RunStatus.CANCELLED);
             }
+            if (signalFailure == null && failure instanceof ChildTask.Refused) {
+                return run.state.fail(run.id, RunFailure.DELEGATION_DENIED);
+            }
             if (signalFailure == null && failure instanceof TokenBudget.Stop limit) {
                 return limit.finish(run);
             }
@@ -74,6 +77,7 @@ final class RunEngine {
         var state = run.state;
         var cancellation = run.cancellation;
         cancellation.throwIfCancelled();
+        run.requireDelegation();
         // Initial metadata survives a quota or session exit. It never authorizes a call.
         try {
             planner.observeWindow(run);
@@ -89,6 +93,7 @@ final class RunEngine {
             }
         }
         if (sessions != null && run.request.modelCallBudget() > 0) {
+            run.requireDelegation();
             cancellation.throwIfCancelled();
             try {
                 run.load(sessions);
@@ -106,12 +111,18 @@ final class RunEngine {
                 return state.fail(run.id, RunFailure.SESSION_WRITE_ERROR);
             }
         }
-        if (run.contextProvider != null && run.request.modelCallBudget() > 0) {
+        if ((run.contextProvider != null || run.origin != null) && run.request.modelCallBudget() > 0) {
             cancellation.throwIfCancelled();
             planner.checkContextSupport(run);
             cancellation.throwIfCancelled();
             try {
-                run.context = Objects.requireNonNull(run.contextProvider.load(new RunContext(run)));
+                if (run.origin != null) {
+                    run.origin.loadInput();
+                } else {
+                    run.context = Objects.requireNonNull(run.contextProvider.load(new RunContext(run)));
+                }
+            } catch (ChildTask.Refused denied) {
+                throw denied;
             } catch (VirtualMachineError | ThreadDeath fatal) {
                 throw fatal;
             } catch (Throwable failure) {
@@ -124,6 +135,7 @@ final class RunEngine {
         }
         while (true) {
             cancellation.throwIfCancelled();
+            run.requireDelegation();
             int completed = state.completedSteps();
             if (completed >= run.spec.maxSteps() + run.spec.graceTurns()) {
                 return state.finish(run.id, RunStatus.STEP_LIMIT_REACHED);
@@ -165,6 +177,15 @@ final class RunEngine {
             cancellation.throwIfCancelled();
             switch (reason) {
                 case STOP -> {
+                    if (run.children != null && run.children.pending()) {
+                        // An answer with pending work requires another step. Never wait if that step cannot run.
+                        if (state.completedSteps() < run.spec.maxSteps() + run.spec.graceTurns()
+                                && state.modelCalls() < run.request.modelCallBudget()) {
+                            run.children.collect();
+                        }
+                        continue;
+                    }
+                    run.requireDelegation();
                     if (run.control.acceptAnswer()) {
                         return commit(run);
                     }

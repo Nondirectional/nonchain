@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 /** Authenticated host scope for one run. Its identity and resources never come from model arguments. */
 public sealed class RunContext permits ToolContext {
     private final RunId runId;
+    private final ChildLink origin;
     private final SessionKey session;
     private final CancellationToken cancellation;
     private final boolean privateContext;
@@ -27,6 +28,7 @@ public sealed class RunContext permits ToolContext {
         this.reader = reader;
         this.rejection = rejection;
         runId = run.id;
+        origin = run.origin == null ? null : run.origin.link;
         session = run.session.key();
         cancellation = run.workerCancellation;
         privateContext = run.privateContext;
@@ -35,6 +37,7 @@ public sealed class RunContext permits ToolContext {
 
     private RunContext(RunContext source) {
         runId = source.runId;
+        origin = source.origin;
         session = source.session;
         cancellation = source.cancellation;
         privateContext = source.privateContext;
@@ -60,6 +63,11 @@ public sealed class RunContext permits ToolContext {
      */
     public final RunContext withoutToolAccess() {
         return this instanceof ToolContext ? new RunContext(this) : this;
+    }
+
+    /** Present only when the runtime established this run as a child. */
+    public Optional<ChildLink> origin() {
+        return Optional.ofNullable(origin);
     }
 
     public RunId runId() {

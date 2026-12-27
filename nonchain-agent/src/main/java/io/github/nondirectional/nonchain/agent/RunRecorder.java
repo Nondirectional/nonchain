@@ -60,16 +60,30 @@ final class RunRecorder {
         return new Span(modelId, TraceSpan.Kind.TOOL, step, position);
     }
 
-    void finish(RunResult result) {
+    void finish(RunResult result, ChildLink origin) {
         if (store == null) {
             return;
         }
         Observers.deliver(() -> {
             var spans = new ArrayList<TraceSpan>();
+            var root = new HashMap<String, Object>();
+            root.put("steps", result.steps().size());
+            if (origin != null) {
+                root.put("parentRunId", origin.parentRunId().toString());
+                root.put("parentStep", origin.step());
+                root.put("parentPosition", origin.position());
+                root.put("background", origin.background());
+            }
             spans.add(new TraceSpan(ROOT, 0, TraceSpan.Kind.RUN, 0, 0, TraceSpan.outcome(result.status()),
-                    startedAt, System.nanoTime() - start, Map.of("steps", result.steps().size())));
+                    startedAt, System.nanoTime() - start, root));
+            var links = new HashMap<Long, ChildLink>();
+            for (var child : result.children()) {
+                var link = child.link();
+                links.put(ChildRuns.index(link.step(), link.position()), link);
+            }
             closed.stream().sorted(Comparator.comparingLong(span -> span.id))
-                    .map(Span::snapshot).forEach(spans::add);
+                    .map(span -> span.snapshot(links.get(ChildRuns.index(span.step, span.position))))
+                    .forEach(spans::add);
             store.save(owner, new RunTrace(id, result.status(), result.steps().size(), result.contextWindow(),
                     result.usage(), result.failure(), spans));
         });
@@ -201,8 +215,12 @@ final class RunRecorder {
             }
         }
 
-        private TraceSpan snapshot() {
+        private TraceSpan snapshot(ChildLink child) {
             var attributes = new HashMap<>(metadata);
+            if (child != null) {
+                attributes.put("childRunId", child.runId().toString());
+                attributes.put("background", child.background());
+            }
             if (!discardContent) {
                 attributes.putAll(content);
             }

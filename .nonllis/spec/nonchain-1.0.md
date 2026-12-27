@@ -185,6 +185,14 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 写入时保留首次拒绝及其原因。只用布尔结果会把策略异常降为普通拒绝，或让自定义处理器把 `DENIED` 作为成功文本返回。用[单次拒绝测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/WritePermitTest.java)在最后一次存储检查中撤权一次，断言版本不变，拒绝码保留且后置调用为零。真实取消或操作记录故障优先，核对动作、事件和运行终态。每种独立授权场景要用新许可并检查策略调用次数，复用已被拒绝的许可会跳过下一项验证。
 
+## 父子运行与委派结果
+
+一次委派创建一个独立子运行。用父运行 ID、步骤和组内位置关联子运行 ID，按各自的会话键保存 Trace。模型可以在后续步骤复用调用 ID。只用调用 ID 关联会串用授权和回执。父结果汇总各次真实调用的用量，零发送不影响已知用量，实际调用缺少用量时总数保持未知。参见[父子终态与用量测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ChildRunTest.java)。
+
+父历史默认不传。选择历史时按原先的顺序保留完整工具组，并持续复核本次运行中已交付回执的授权。例如先让写作任务交付草稿，再让校对任务选取历史。如果选择期间撤销草稿权限，只校验校对任务会把已撤权的正文交给另一个模型。用[历史选择测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ChildRunContextTest.java)分别在选择前后、估算、摘要和实际分发前撤权，检查校对模型零发送。在子作用域复核父级 Skill 时用 `TraceScope.hideForeign(parent.id)` 隐藏子 Trace，退出后恢复。
+
+后台任务的运行 ID 要完整保留到后续请求。只按文本是否为 UUID 判断，会阻止普通工具结果按预算精简。先按步骤和位置核对后台记录，再按回执消息的对象身份跳过摘录和摘要替换。用[预算测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ChildRunBudgetTest.java)对照两种回执。已登记的任务在排队时被取消，也要保存已启用的子 Trace 和零步骤取消终态，不能发出启动事件。父任务须等已启动的工作退出，参见[后台退出测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ChildProgressTest.java)。
+
 ## 构建与消费验证
 
 ```sh
