@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 40
+- **Total Sessions**: 41
 - **Last Active**: 2026-12-28
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~721 | Active |
+| `journal-1.md` | ~737 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 41 | 2026-12-28 | P7-01 十个可运行的 Java 21 应用 | `bcea64667bad36249aab5fbd48df214ec1269acf` | `main` |
 | 40 | 2026-12-28 | P6-07 共享 JDBC 会话和 Trace 存储 | `fe6b8aea482c0e4fe9a50598f9239c8664bb9be3` | `main` |
 | 39 | 2026-12-28 | P6-06 带可回查引用的 RAG 问答 | `73beb5df6f8370b595f3fc94ac6d92ce06e30cf8` | `main` |
 | 38 | 2026-12-28 | P6-05 Elasticsearch 入库、检索与范围过滤 | `f53c7ed07ba1abf1fb3d45ab97646a11231eef2d` | `main` |

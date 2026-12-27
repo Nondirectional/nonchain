@@ -719,3 +719,19 @@
 - 记录　复现并修复回滚后未恢复连接、非致命驱动错误原文透出、Docker 端点未限定本机及关闭时致命错误丢失。禁用附加异常或复用同一错误时也直接确定关闭优先级。补充连接池释放顺序，完成复验与独立复审。
 - 记录　dispatch: worker=0 reviewer=5 (~11m)，主会话完成调研、实现、验证和收尾。
 - 待办　P7-01 落地十个独立可运行的应用场景与工作流和 Agent 的关联追踪。
+
+
+## Session 41: P7-01 十个可运行的 Java 21 应用
+<!-- nonllis:session 41 -->
+
+- **Date**: 2026-12-28 · **Task**: 12-28-p7-01-runnable-examples · **Branch**: `main`
+- 摘要　把 P0 的十个场景落到 Java 21 应用，在真实框架上核对正常、失败路径和按最小依赖独立运行的能力。
+- 提交　`bcea64667bad36249aab5fbd48df214ec1269acf` feat(examples): 提供十个独立运行的 Java 21 示例与跨模块追踪，完成 P7-01
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 通过 990 项。根 clean verify 在 JDK 11、17、21 分别通过 628、628、1618 项。integration-tests -am clean verify 通过 916 项，追踪 4 项各 5 轮与旧版 116 项通过。
+- 验证　十个 run.sh 入口和十个仓库外 java 调用通过，非法编号拒绝。独立 BOM 消费验证 21 项，五种 runtime 依赖树和 Testkit 反例通过。Agent 和追踪测试在 1、2、8 三种调度并行度下各通过 12、20 轮。
+- 验证　javac --release 21 -Xlint:all -Werror、jdeps、bash -n、文档链接、628 条历史来源、3 项同名应用层迁移与 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p701_review /root/p701_recheck /root/p701_final /root/p701_counts): 独立评审与终审通过，覆盖十个应用、最小依赖、并发及错误处理、组合追踪、迁移映射和项目规范。
+- 记录　将十个入口分到五种直接依赖中，应用独立消费 BOM。只使用本机回环 HTTP、可计数的宿主模型和合成业务数据。测试覆盖实际框架的授权、压缩、状态和副作用。
+- 记录　应用按工作流运行 ID、节点步号、父工具位置和作用域内的运行 ID 关联父子 Trace，导出仅包含树结构。维持工作流和 Agent 的生产依赖边界。复现错挂同组首个工具时仅按类型断言遗漏，新增按委派工具跨度 ID 比对，复验错误副本被拦截。再验证多余节点的反例并补全单根、单节点和跨度总数断言。
+- 记录　dispatch: worker=0 reviewer=4 (~11m)，由主会话调研、实现、验证与收尾。
+- 待办　P7-02 在多用户共享运行时中验证个人数据、工具权限、子代理、用量和真实存储。
