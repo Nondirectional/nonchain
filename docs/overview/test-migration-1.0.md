@@ -30,6 +30,8 @@ P5-03 核对了 21 项委派授权用例。第 17、43、49、50 行保留行为
 
 P6-01 将 CSV 第 183、184、194 行归为主动变更。节点和路由异常随失败结果返回。保留事件顺序，路由失败仍记录已完成节点。`Error` 原样抛出。宿主通过可信诊断把原异常与运行 ID 关联，Trace 只记错误分类。公开事件不含异常正文。
 
+P6-02 核对 104 项文档用例。第 580 行保留主动变更分类。响应夹带说明或 Markdown 围栏时，应用拒绝整个响应，最多重试两次，再回退到原文切分。其余 103 项保留原有断言，另用[七份原件](../../nonchain-document/src/test/java/io/github/nondirectional/nonchain/document/DocumentSamplesTest.java)验证来源、定位和按页识别。
+
 `chain-example` 和 `chain-elasticsearch` 在这个基线没有执行的测试方法。`AdvancedFakeLlm`、`FakeRunLlm` 和 `TestText` 属于测试辅助代码，其中可复用的模型脚本由 P1-03 的 Testkit 承接。
 
 ## 如何处理一行

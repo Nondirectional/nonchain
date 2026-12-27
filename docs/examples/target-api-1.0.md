@@ -217,6 +217,8 @@ result.failure().ifPresentOrElse(
 
 ## 10 文档入库与 RAG 问答
 
+如需从 PDF、DOCX 或图片提取正文，或保留页码和标题层次，参见[文档解析与切分](../../nonchain-document/README.md)。下面使用 UTF-8 的段落序号定位。
+
 - **最小依赖**　`nonchain-document` 和 `nonchain-rag`。应用把切分后的段落交给索引模块。
 - **宿主输入**　UTF-8 文档 `bytes` 的首段是“访客须在前台登记”。宿主将 `store` 限定在本租户的空知识库内，并提供向量模型 `embeddings`、重排器 `reranker` 和回答模型 `model`。
 

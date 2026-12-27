@@ -30,6 +30,16 @@
   <dependencies>
     <dependency>
       <groupId>io.github.nondirectional</groupId>
+      <artifactId>nonchain-document</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.github.nondirectional</groupId>
+      <artifactId>nonchain-testkit</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.github.nondirectional</groupId>
       <artifactId>nonchain-agent</artifactId>
       <scope>test</scope>
     </dependency>

@@ -223,6 +223,16 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 公开异常信息按运行 ID、节点和错误分类定位。原异常仅交给可信诊断，避免将异常正文写入失败事件或 Trace。`Error` 清理作用域后原样抛出。只有启用录制的业务节点和路由暴露当前标识，嵌套运行关闭录制也须遮蔽外层标识，退出时恢复。录制状态要求每次运行显式允许并配置脱敏策略。用[错误与诊断测试](../../nonchain-workflow/src/test/java/io/github/nondirectional/nonchain/workflow/WorkflowFailureTest.java)对照同一原异常、失败结果和节点 Trace。
 
+## 文档来源和切分
+
+基础文本路径只需要 `document` 和 `core`。格式读取器由应用显式选择，用可选依赖隔离第三方库。跨模块组合语义或结构化切分时，模型调用留在应用。仓库外先只声明 `nonchain-document`，运行[两个纯文本示例](../../nonchain-document/README.md)，再用[七份原件](../../nonchain-document/src/test/java/io/github/nondirectional/nonchain/document/DocumentSamplesTest.java)验证正文、页序和片段来源。
+
+结构化输入须按正文中的引用顺序读取。仅投影段落文字会漏掉 Word 内容控件中的嵌图和嵌套正文，按文件中的图片集合补齐又会改变次序或引用次数。用[包含表格和嵌套控件的样本](../../nonchain-document/src/test/java/io/github/nondirectional/nonchain/document/DocxDocumentReaderTest.java)检查同一图片两次出现、段内前后文字及正文块号。普通 PDF 不调用 OCR，扫描件未配置引擎时保留原有稀疏内容。配置后逐页识别。空白页可返回空字符串，进程超时、异常和缺失结果必须中止，不能把缺页文档作为成功结果交付。
+
+`chunkIndex` 是最终交付顺序。页和行从 1 开始，元素、片段及 UTF-16 偏移从 0 开始。切分预算包含重叠，重叠不得阻止下一片前进。保留分隔符时，避免把窗首空格单独切出再过滤掉。例如大小 4、无重叠切分 `abcd efghi` 应保留第二片的首空格。组合切分只对文字递交下一级，原子片的预算判断仍要贯穿所有层，不能为了标记超长而把表格或图片发送给模型。
+
+单一元素中继续切分原文时累加 `partOffset`。生成文字与来源段没有逐字对应关系，即便再次切分也只保留原来源段的 `segmentOffset`。例如首级按 4 切分，模型再按 2 接收，第三段起点为 4。不能把子段的 0 当成原文位置。跨多个无坐标元素合并时保留首末元素范围，省略单一元素和精确偏移。参见[组合切分](../../nonchain-document/src/test/java/io/github/nondirectional/nonchain/document/CompositeDocumentSplitterTest.java)与[模型生成和回退](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ModelDocumentSplitterTest.java)。
+
 ## 构建与消费验证
 
 ```sh
