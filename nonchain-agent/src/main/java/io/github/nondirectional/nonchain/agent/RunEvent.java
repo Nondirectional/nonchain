@@ -81,7 +81,10 @@ public sealed interface RunEvent {
         }
     }
 
-    /** A denial may precede execution and therefore have no ToolStarted or ToolFinished event. */
+    /**
+     * A denial may precede execution without start or finish events. An implicit background delivery
+     * can also be refused after the original call returned its ID, at the original step and position.
+     */
     record ToolDenied(RunId runId, int number, int position, ToolResult.DenialCode code) implements RunEvent {
         public ToolDenied {
             checkAction(runId, number, position);

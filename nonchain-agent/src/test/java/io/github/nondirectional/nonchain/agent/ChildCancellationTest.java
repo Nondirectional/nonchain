@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Timeout;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -233,5 +235,52 @@ class ChildCancellationTest {
             planner.assertExhausted();
             kid.assertExhausted();
         }
+    }
+
+    @Test
+    void aBlockedHostSignalMustObserveParentShutdownBeforeTheIndividualCancel() throws Exception {
+        var reading = new AtomicBoolean();
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var checked = new CountDownLatch(1);
+        var sends = new AtomicInteger();
+        var kid = ScriptedChatModel.builder().respond(c -> {
+            reading.set(true);
+            // The same final token read used after encoding, immediately before a transport send.
+            if (!c.request().cancellation().isCancelled()) {
+                sends.incrementAndGet();
+            }
+            checked.countDown();
+            return ModelResponse.text("late");
+        }).build();
+        var spec = parent(ScriptedChatModel.of()).delegates(child(kid).build()).build();
+        var driver = Thread.currentThread();
+        var input = request().cancellation(() -> {
+            if (Thread.currentThread() != driver && reading.compareAndSet(true, false)) {
+                entered.countDown();
+                awaitLatch(release);
+            }
+            return false;
+        }).build();
+        var run = new Run(spec, input, Session.empty(SessionKey.of(spec, input)));
+        var tools = new ToolExecutor(a -> true, a -> {}, List.of(), List.of(), 1);
+        var spawn = tools.discover(run).executeOne(run, 1, 1, 1, task("spawn", "writer", "draft", true));
+        var task = run.children.find(assertInstanceOf(ToolResult.Success.class, spawn.result()).content());
+        try (var closer = Executors.newSingleThreadExecutor()) {
+            awaitLatch(entered);
+            Future<List<ChildRun>> finished;
+            // Hold just this child's monitor to separate the batch stop from RunControl.cancel().
+            synchronized (task.control) {
+                finished = closer.submit(run.children::finish);
+                waitForCancellation(run.children::stopping);
+                release.countDown();
+                awaitLatch(checked);
+            }
+            assertEquals(RunStatus.CANCELLED, finished.get().getFirst().status());
+            assertEquals(0, sends.get());
+        } finally {
+            release.countDown();
+        }
+        kid.assertExhausted();
     }
 }

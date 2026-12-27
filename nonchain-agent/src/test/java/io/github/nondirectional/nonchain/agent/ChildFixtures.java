@@ -68,6 +68,16 @@ final class ChildFixtures {
         }
     }
 
+    static void awaitTimedWait(Thread driver) {
+        long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (driver.getState() != Thread.State.TIMED_WAITING) {
+            if (limit - System.nanoTime() <= 0) {
+                throw new AssertionError("Driver did not wait");
+            }
+            java.util.concurrent.locks.LockSupport.parkNanos(100_000);
+        }
+    }
+
     static void waitForCancellation(io.github.nondirectional.nonchain.core.CancellationToken signal) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
         while (!signal.isCancelled() && System.nanoTime() < deadline) {

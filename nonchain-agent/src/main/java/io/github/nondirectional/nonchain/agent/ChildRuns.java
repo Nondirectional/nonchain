@@ -95,7 +95,12 @@ final class ChildRuns {
         queue = new BackgroundQueue(limits);
         for (var task : batch) {
             parent.cancellation.throwIfCancelled();
-            parent.state.join(task.link, task.deliver());
+            var outcome = task.deliver();
+            if (outcome instanceof ToolResult.Denied denied) {
+                // The original tool already returned its ID. This refusal belongs to delivery only.
+                parent.emit(new RunEvent.ToolDenied(parent.id, task.link.step(), task.link.position(), denied.code()));
+            }
+            parent.state.join(task.link, outcome);
         }
     }
 

@@ -408,13 +408,7 @@ class BackgroundDeliveryTest {
             if (m == kid) {
                 awaitLatch(getting);
                 // No other wait on this synchronous driver between ToolStarted and the result.
-                long limit = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-                while (driver.getState() != Thread.State.TIMED_WAITING) {
-                    if (limit - System.nanoTime() <= 0) {
-                        throw new AssertionError("Driver did not wait");
-                    }
-                    java.util.concurrent.locks.LockSupport.parkNanos(100_000);
-                }
+                awaitTimedWait(driver);
                 return 8190;
             }
             return 10;

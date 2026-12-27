@@ -51,14 +51,11 @@ final class ToolExecutor implements ToolDispatcher {
         return stopped == null ? check(run, raw.forChild(link.runId()), effective.forChild(link.runId())) : stopped;
     }
 
+    /** ChildTask checks immediately before the action or claim. Recheck after every host transformation. */
     @SuppressWarnings("removal")
     ToolResult publishChild(Supplier<ToolResult> checkAccess, Run parent, ToolAccess access, String output) {
         ToolResult.Executed result = new ToolResult.Success(output);
         for (var transform : after) {
-            var stopped = checkAccess.get();
-            if (stopped != null) {
-                return stopped;
-            }
             try {
                 result = Objects.requireNonNull(transform.apply(access, result));
             } catch (CancellationException cancelled) {
@@ -68,9 +65,12 @@ final class ToolExecutor implements ToolDispatcher {
             } catch (Throwable failure) {
                 return new ToolResult.Failed();
             }
+            var stopped = checkAccess.get();
+            if (stopped != null) {
+                return stopped;
+            }
         }
-        var stopped = checkAccess.get();
-        return stopped == null ? result : stopped;
+        return result;
     }
 
     @Override
@@ -95,6 +95,7 @@ final class ToolExecutor implements ToolDispatcher {
         var fields = parsed.values();
         var selection = tool.targets();
         String target = null;
+        boolean delegate = tool == run.spec.delegations().delegate();
         boolean control = DelegationCatalog.CONTROLS.contains(tool);
         var child = control ? run.children.find(fields.get("runId")) : null;
         if (control) {
@@ -110,7 +111,7 @@ final class ToolExecutor implements ToolDispatcher {
         }
 
         var raw = access(context, call, target, fields, child);
-        var stopped = child == null ? check(run, raw) : child.checkControl(raw, raw);
+        var stopped = checkPreparation(run, delegate, child, raw, raw);
         if (stopped != null) {
             return new Stop(stopped);
         }
@@ -119,8 +120,7 @@ final class ToolExecutor implements ToolDispatcher {
             return new Stop(INVALID_TARGET);
         }
         var effective = access(context, call, target, bound.values(), child);
-        Supplier<ToolResult> checkAccess = () -> child == null
-                ? check(run, raw, effective) : child.checkControl(raw, effective);
+        Supplier<ToolResult> checkAccess = () -> checkPreparation(run, delegate, child, raw, effective);
         stopped = checkAccess.get();
         if (stopped != null) {
             return new Stop(stopped);
@@ -146,10 +146,21 @@ final class ToolExecutor implements ToolDispatcher {
         if (child != null) {
             return (Action) () -> child.handleControl(step, raw, effective);
         }
-        if (tool == run.spec.delegations().delegate()) {
+        if (delegate) {
             return (Action) () -> run.children.submit(step, position, this, raw, effective);
         }
         return (Action) () -> execute(run, raw, effective, bound, pending);
+    }
+
+    private ToolResult checkPreparation(Run run, boolean delegate, ChildTask child, ToolAccess raw, ToolAccess bound) {
+        if (child != null) {
+            return child.checkControl(raw, bound);
+        }
+        if (delegate) {
+            // A candidate can disappear during generation or in an earlier preparation callback.
+            return checkCandidateAndCall(run, raw, bound);
+        }
+        return check(run, raw, bound);
     }
 
     private static ToolAccess access(ToolContext context, ToolCall call, String target,
@@ -272,7 +283,7 @@ final class ToolExecutor implements ToolDispatcher {
     private ToolResult check(Run run, ToolAccess raw, ToolAccess effective) {
         var stopped = check(run, raw);
         // Map equality ignores iteration order. A record constructor can reorder routes without changing keys.
-        return stopped != null ? stopped : check(run, effective);
+        return stopped != null || raw == effective ? stopped : check(run, effective);
     }
 
     private ToolResult check(Run run, ToolAccess access) {

@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /** One admitted invocation. The original arguments never leave the run's private authorization checks. */
 final class ChildTask {
@@ -54,8 +55,11 @@ final class ChildTask {
 
     private boolean parentStopped() {
         // A child effect failure also stops the parent. Do not interpret that signal as a user cancellation.
-        return control.workersFailed() ? parent.observeCancellation()
-                : parent.children.stopping() || parent.workerCancellation.isCancelled();
+        if (control.workersFailed()) {
+            return parent.observeCancellation();
+        }
+        // A blocking host signal can span the batch stop, before this child gets its individual cancel.
+        return parent.children.stopping() || parent.workerCancellation.isCancelled() || parent.children.stopping();
     }
 
     void stopEffects(boolean recording) {
@@ -104,11 +108,14 @@ final class ChildTask {
             var hidden = TraceScope.hideForeign(parent.id);
             try (hidden) {
                 var scope = worker == parent ? raw.context() : new ToolContext(parent, worker);
-                stopped = dispatcher.checkDelegation(worker, raw.inContext(scope), effective.inContext(scope), link);
+                var submitted = raw.inContext(scope);
+                var bound = effective.inContext(scope);
                 var receipt = delivered;
-                if (stopped == null && receipt != null && receipt.raw() != null) {
-                    stopped = dispatcher.checkCandidateAndCall(worker, receipt.raw().inContext(scope),
-                            receipt.effective().inContext(scope));
+                if (receipt == null || receipt.raw() == null) {
+                    stopped = dispatcher.checkDelegation(worker, submitted, bound, link);
+                } else {
+                    stopped = checkBoth(worker, receipt.raw().inContext(scope), receipt.effective().inContext(scope),
+                            () -> dispatcher.checkDelegation(worker, submitted, bound, link));
                 }
             }
             // A policy that cooperatively stopped with this worker did not revoke the parent's grant.
@@ -196,8 +203,22 @@ final class ChildTask {
     }
 
     ToolResult checkControl(ToolAccess request, ToolAccess bound) {
-        var stopped = check();
-        return stopped == null ? dispatcher.checkCandidateAndCall(parent, request, bound) : stopped;
+        return checkBoth(parent, request, bound, this::check);
+    }
+
+    /** Either policy lookup may block. Validate both grants again, ending with the specific control. */
+    private ToolResult checkBoth(Run worker, ToolAccess request, ToolAccess bound, Supplier<ToolResult> original) {
+        for (int pass = 0; pass < 2; pass++) {
+            var stopped = original.get();
+            if (stopped != null) {
+                return stopped;
+            }
+            stopped = dispatcher.checkCandidateAndCall(worker, request, bound);
+            if (stopped != null) {
+                return stopped;
+            }
+        }
+        return refused.get();
     }
 
     ToolResult handleControl(int step, ToolAccess request, ToolAccess bound) {
@@ -209,36 +230,43 @@ final class ChildTask {
             if (!control.steer((String) bound.arguments().get("message"))) {
                 return MISSING;
             }
-            return dispatcher.publishChild(() -> checkControl(request, bound), parent, bound, "ACCEPTED");
-        }
-        if (Boolean.TRUE.equals(bound.arguments().get("waitForCompletion"))) {
-            boolean done = await(parent.children.newDeadline());
             stopped = checkControl(request, bound);
-            if (stopped != null) {
-                return stopped;
-            }
-            if (!done) {
-                return new ToolResult.Failed("TIMEOUT");
-            }
-        } else if (finished.getCount() != 0) {
-            // A terminal listener can still be running. Only the latch makes the result available.
-            String status = control.status() == RunStatus.PENDING ? "PENDING" : "RUNNING";
-            return dispatcher.publishChild(() -> checkControl(request, bound), parent, bound, status);
+            return stopped == null
+                    ? dispatcher.publishChild(() -> checkControl(request, bound), parent, bound, "ACCEPTED")
+                    : stopped;
         }
-        return deliver(new Delivery(step, request, bound));
+        // A terminal listener can still be running. Only the latch makes the result available.
+        boolean wait = Boolean.TRUE.equals(bound.arguments().get("waitForCompletion"));
+        boolean done = wait ? await(parent.children.newDeadline()) : finished.getCount() == 0;
+        stopped = checkControl(request, bound);
+        if (stopped != null) {
+            return stopped;
+        }
+        if (done) {
+            // No host callbacks between the last successful control check and claiming the receipt.
+            return claim(new Delivery(step, request, bound));
+        }
+        if (wait) {
+            return new ToolResult.Failed("TIMEOUT");
+        }
+        String status = control.status() == RunStatus.PENDING ? "PENDING" : "RUNNING";
+        return dispatcher.publishChild(() -> checkControl(request, bound), parent, bound, status);
     }
 
     ToolResult deliver() {
-        return deliver(new Delivery(link.background() ? 0 : link.step(), null, null));
+        return claim(new Delivery(link.background() ? 0 : link.step(), null, null));
     }
 
-    private ToolResult deliver(Delivery receipt) {
+    private ToolResult claim(Delivery receipt) {
         if (!consumed.compareAndSet(false, true)) {
             return MISSING;
         }
-        var stopped = receipt.raw() == null ? check() : checkControl(receipt.raw(), receipt.effective());
-        if (stopped != null) {
-            return stopped;
+        if (receipt.raw() == null) {
+            // Unlike an individual read, a refused implicit delivery is itself the final outcome.
+            var stopped = check();
+            if (stopped != null) {
+                return stopped;
+            }
         }
         ToolResult outcome;
         if (result.status() != RunStatus.COMPLETED) {
