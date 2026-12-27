@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 41
+- **Total Sessions**: 42
 - **Last Active**: 2026-12-28
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~737 | Active |
+| `journal-1.md` | ~753 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 42 | 2026-12-28 | P7-02 多用户 Personal Agent 端到端验收 | `e09a3c3da6583147e07794f88b08fcbe0d061ee2` | `main` |
 | 41 | 2026-12-28 | P7-01 十个可运行的 Java 21 应用 | `bcea64667bad36249aab5fbd48df214ec1269acf` | `main` |
 | 40 | 2026-12-28 | P6-07 共享 JDBC 会话和 Trace 存储 | `fe6b8aea482c0e4fe9a50598f9239c8664bb9be3` | `main` |
 | 39 | 2026-12-28 | P6-06 带可回查引用的 RAG 问答 | `73beb5df6f8370b595f3fc94ac6d92ce06e30cf8` | `main` |
