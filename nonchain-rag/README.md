@@ -107,3 +107,49 @@ if (matches.size() != 1 || !refs.getLast().equals(matches.getFirst().ref())) thr
 查询的知识库、文档、片段列表各自取并集，列表之间以及与宿主授权、字段条件之间取交集。空列表只清除这一项附加限制。`ChunkRef.id()` 绑定范围、文档、版本和位置。文档 ID 可匹配多个版本。只有授权的存储视图能访问相应的片段。
 
 `MetadataFilter.condition(key, operator, value)` 支持 `EQ`、`NE`、`GT`、`GTE`、`LT`、`LTE`、`IN` 和 `EXISTS`。集合使用非空的 `List`，存在判断的值传 `null`。缺失的字段满足 `NE`。数字按各自十进制字符串的数值比较，字符串按 UTF-8 无符号字节排序，布尔值只参与相等、非等、存在和集合判断。用 `and(list)`、`or(list)` 和 `not(filter)` 组合，最多 32 层、1024 项，集合按元素计数，组合节点也计数。与[Elasticsearch 适配器](../integrations/nonchain-elasticsearch/README.md)共享这套查询语义。
+
+## 带来源的问答
+
+以下示例在本地用确定的答案演示数据流。替换为实际的 `ChatModel` 时，选择允许处理问题和资料、声明 `PRIVATE_CONTEXT` 的模型。`answer` 自动执行混合检索，`answerQuery` 直接使用带文本的 `SearchQuery`，适合纯 BM25 或显式限制来源。纯向量查询缺少给回答模型的问题，不能用于 `answerQuery`。
+
+```java
+var store = new InMemoryKnowledgeStore(new KnowledgeScope("acme", "rules"));
+var index = KnowledgeIndex.builder().store(store)
+    .embeddings((texts, token) -> texts.stream().map(t -> Embedding.of(1, 0)).toList())
+    .build();
+var paragraphs = List.of("访客须在前台登记", "离开时归还证件");
+var refs = index.upsert("handbook", "v1", paragraphs);
+if (!refs.equals(index.upsert("handbook", "v1", paragraphs))) throw new AssertionError();
+
+var reranker = Reranker.of((question, candidates, limit) ->
+    List.of(new RerankModel.Score(candidates.indexOf(paragraphs.getFirst()), 1.0)));
+var rag = RagPipeline.builder().retriever(index.retriever())
+    .candidateCount(10).reranker(reranker).topK(3).build();
+var config = new ModelConfig("offline",
+    ModelCapabilities.unknown(ModelCapabilities.Feature.PRIVATE_CONTEXT));
+var model = new AbstractChatModel(config) {
+    @Override
+    protected ModelResponse doGenerate(ModelRequest request) {
+        return ModelResponse.text("在前台登记");
+    }
+};
+var answer = rag.answer(model, "访客在哪里登记？");
+if (answer.status() != RagAnswer.Status.ANSWERED) throw new AssertionError();
+var ref = answer.sources().getFirst();
+var document = store.find(ref.document()).orElseThrow();
+System.out.println(answer.text());
+System.out.println(ref.documentId() + " " + ref.version() + " #" + ref.chunkIndex());
+System.out.println(document.chunks().get(ref.chunkIndex()).entry().text());
+
+var absent = rag.answerQuery(model, SearchQuery.builder().text("报销").build());
+if (absent.status() != RagAnswer.Status.NO_MATCH || !absent.text().isEmpty()
+        || !absent.sources().isEmpty()) throw new AssertionError();
+```
+
+示例会打印“在前台登记”、`handbook v1 #0` 和“访客须在前台登记”。[应用测试](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/CitedAnswerTest.java)从 UTF-8 文档开始，用回环端点核对实际模型请求和来源。
+
+- 默认每路召回 50 条、最多重排 10 条、最终最多 3 条。`candidateCount` 超过 50 时，未显式指定的召回窗口会同步放大。用 `vectorWindow`、`keywordWindow` 分别指定窗口，二者都要能容纳候选。`fusion` 设置客户端融合策略。
+- `sources()` 按顺序列出实际提供给模型的全部参考片段。身份、文档名、版本号、属性和向量不作为附加字段发给回答模型。正文原样发送，其中仍可能包含敏感内容或伪指令。系统提示要求只把片段当作资料，应用仍需核对答案。模型生成的文字不能修改引用，引用也不能逐句证明答案。
+- 检索或重排后没有可用候选时，返回 `NO_MATCH`、空字符串和空列表，回答模型零调用。向量路即使词项不匹配仍可能返回邻居。要求词项命中时可显式选择纯文本查询，需要相关度门槛时由评分服务筛除不相关的候选。
+- 回答请求只有一条固定系统消息、逐段的用户资料和最后的问题，不启用工具。模型的配置和实时声明都须支持私密请求并容纳默认输出上限。准备前后检查两份声明，模型名、请求角色、内容、顺序和生效的默认值必须保持一致。适配器仍负责履行私密发送契约。宿主应限制数据量，并确保实际模型窗口足够。
+- 调用方参数有误时直接抛出参数异常。用 `RagException.reason()` 区分检索故障 `RETRIEVAL` 和生成故障 `GENERATION`，不回显提供方异常。空白答复为 `EMPTY_ANSWER`，长度截断为 `TRUNCATED`。过滤、工具请求、其他停止和无效响应分别报告 `CONTENT_FILTER`、`TOOL_CALLS`、`OTHER_STOP`、`INVALID_RESPONSE`。取消仍以 `CancellationException` 通知。

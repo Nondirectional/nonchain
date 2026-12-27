@@ -223,6 +223,8 @@ result.failure().ifPresentOrElse(
 
 [检索示例](../../nonchain-rag/README.md#召回融合和重排)展示如何独立配置两路召回窗口。Java 客户端融合后才取重排候选，评分服务只接收问题和候选文本。用 `Reranker.of(scoringModel)` 将响应下标关联回原片段。
 
+见[可运行的问答示例](../../nonchain-rag/README.md#带来源的问答)和[端点测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/CitedAnswerTest.java)。回答模型须支持 `PRIVATE_CONTEXT`。来源是本次实际提供给模型的完整参考列表。仅需要词项匹配时可调用 `rag.answerQuery(model, SearchQuery.builder().text(question).build())`。
+
 - **最小依赖**　`nonchain-document` 和 `nonchain-rag`。应用把切分后的段落交给索引模块。
 - **宿主输入**　UTF-8 文档 `bytes` 的首段是“访客须在前台登记”。宿主将 `store` 限定在本租户的空知识库内，并提供向量模型 `embeddings`、重排器 `reranker` 和回答模型 `model`。
 

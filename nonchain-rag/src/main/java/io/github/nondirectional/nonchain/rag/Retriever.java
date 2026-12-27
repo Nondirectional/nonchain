@@ -44,7 +44,7 @@ public final class Retriever {
                 System.nanoTime());
     }
 
-    private void requireScope() {
+    void requireScope() {
         if (!scope.equals(backend.scope())) {
             throw new IllegalStateException("Storage scope changed");
         }
@@ -73,6 +73,8 @@ public final class Retriever {
         };
         var candidates = first(fused, windows.candidateCount());
         var ranked = options.reranker().map(r -> r.rerank(query.text(), candidates)).orElse(candidates);
+        // An external scoring call may outlive the original view, even when it returns no candidates.
+        requireScope();
         var results = first(ranked, windows.topK());
 
         var matched = new ArrayList<String>();

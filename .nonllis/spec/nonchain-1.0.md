@@ -257,6 +257,14 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 JDK 21 的 `HttpRequest.timeout` 可能在收到响应头后停止计时。只让测试服务器延迟响应头，无法发现正文停顿造成的无限等待。对完整响应的异步结果设置时限，超时和中断都取消请求。用上述回环测试先发送首字节再等待闩锁，验证客户端在放行余下正文前就能超时并关闭，评分和成功遥测都未调用。写入大小上限也应覆盖读取端限制，不能以节点接受请求作为能够回读的依据。
 
+## 回答与引用
+
+用重排和截断后的有序片段同时构造请求与来源列表。只按正文反查位置会混淆同文不同段和多个版本。模型返回的文档名与序号都只当正文。用[回答来源测试](../../nonchain-rag/src/test/java/io/github/nondirectional/nonchain/rag/RagPipelineTest.java)把第 4 名提到第 1 名，确认实际模型输入和引用列表都是 4、1、2，未入选片段不进入请求。
+
+用固定系统消息声明资料用途，正文逐段按用户角色交付，身份与索引字段不额外发送。私密请求需要模型配置和实时能力同时允许，准备前后都要检查。若准备步骤把两个片段调换，照原顺序返回来源会让引用失真。发送前校验解析默认值后的完整请求，用[隐私用例](../../nonchain-rag/src/test/java/io/github/nondirectional/nonchain/rag/RagPrivacyTest.java)验证改写顺序或撤销私密能力时零发送。不能只检查私密开关。还要将合并了默认值的请求对照实时输出上限复核，默认值 512 超出上限 64 时，准备前和准备后都应停止分发。失败用固定原因，不复制模型或评分异常。空白回答与被截断的回答分别报告 `EMPTY_ANSWER` 与 `TRUNCATED`，只返回响应阶段会让调用方无法区分。
+
+`NO_MATCH` 表示当前授权范围内没有最终候选。重排返回空列表也应复核存储范围，再决定能否返回空命中。[范围变化测试](../../nonchain-rag/src/test/java/io/github/nondirectional/nonchain/rag/RagConcurrencyTest.java)在重排和生成期间切换范围，确保没有错误的成功状态。回答模型仅在有候选时调用，截断、工具请求与空白回答不能代替成功或无命中。用[回环端点](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/CitedAnswerTest.java)同时核对模型收到的消息、来源回查和无命中时的实际请求数。
+
 ## 构建与消费验证
 
 ```sh
