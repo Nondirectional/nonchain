@@ -655,3 +655,19 @@
 - 记录　根据独立评审区分平台线程重复与真实虚拟线程，增加独立并发验证并明确可选字符串值的边界。复审后再明确存储错键与同键冲突的异常边界，补精确断言后全量复验并独立复审。
 - 记录　dispatch: worker=0 reviewer=3 (~5m)，主会话负责实现、验证、集成与归档。
 - 待办　P6-04 召回、融合、重排序与最终截断。
+
+
+## Session 37: P6-04 召回、融合、重排和最终截断
+<!-- nonllis:session 37 -->
+
+- **Date**: 2026-12-28 · **Task**: 12-28-p6-04-retrieval · **Branch**: `main`
+- 摘要　完成授权范围内的双路召回、融合、重排、最终截断与相邻扩展，逐项核对 76 条迁移。
+- 提交　`f2cde8613f3dbc0b9cd6f87ab9e14077fdcf2ddd` feat(rag): 拆分召回、客户端融合、重排和最终截断，完成 P6-04
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 通过 854 项，根 mvn -o clean verify 在 JDK 11、17、21 分别通过 628、628、1482 项，旧版专项 116 项通过。
+- 验证　mvn -o -f nonchain-parent/pom.xml -pl :nonchain-rag -am clean verify 和 Javadoc 通过，模块 89 项。:integration-tests -am clean test 通过 816 项，5 轮各 94 项和 8 类各 300 轮、HTTP 10 轮通过。
+- 验证　javac --release 21 -Xlint:all -Werror、jdeps、BOM 仓库外消费、76 行对照两份报告、10000 组融合复算、遥测与冲突复验、文档链接及 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p604_gate /root/p604_recheck /root/p604_final): 独立评审和终审通过。核对最终 37 个文件、双路限制与授权、评分、相邻扩展、遥测隔离、迁移证据、规范和示例。
+- 记录　每路先在限定范围召回，检查两路完整来源再截窗，客户端融合后给出候选，模型按下标重排，最后截断。初排第四名进入前三，50 条评分后取 5 条。
+- 记录　复现并修复了截窗丢失矛盾来源及非致命遥测异常。补真实 HTTP 重复文本、前后标志、枚举顺序及小数权重全链路。按旧断言更正 7 条迁移分类并更新总数。全量复验及最终复审通过。
+- 记录　dispatch: worker=0 reviewer=3 (~7m)，主会话负责调研、实现、验证与收尾。
+- 待办　P6-05 Elasticsearch 写入、召回和过滤。
