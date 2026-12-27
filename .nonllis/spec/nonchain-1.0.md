@@ -265,6 +265,16 @@ JDK 21 的 `HttpRequest.timeout` 可能在收到响应头后停止计时。只�
 
 `NO_MATCH` 表示当前授权范围内没有最终候选。重排返回空列表也应复核存储范围，再决定能否返回空命中。[范围变化测试](../../nonchain-rag/src/test/java/io/github/nondirectional/nonchain/rag/RagConcurrencyTest.java)在重排和生成期间切换范围，确保没有错误的成功状态。回答模型仅在有候选时调用，截断、工具请求与空白回答不能代替成功或无命中。用[回环端点](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/CitedAnswerTest.java)同时核对模型收到的消息、来源回查和无命中时的实际请求数。
 
+## JDBC 版本、归属和资源关闭
+
+宿主提供每次独立借用的自动提交连接。保持 `jdbc → agent` 的生产依赖方向，批次和运行树的编解码、系统角色限制、工具组完整性与运行 ID 校验留给 Agent 的编码适配。完整归属按租户、用户、Agent、会话的长度和字符单元保存。只用拼接字符串、默认排序规则或固定长度摘要判等会混淆分隔符、大小写或尾部空白。摘要只用于索引，实际读写逐字节复核原键。用[会话契约](../../integrations/nonchain-jdbc/src/test/java/io/github/nondirectional/nonchain/jdbc/SessionStoreContractTest.java)和[运行记录契约](../../integrations/nonchain-jdbc/src/test/java/io/github/nondirectional/nonchain/jdbc/TraceStoreContractTest.java)在相同外部会话名与相同运行 ID 下检查每一维的隔离。
+
+首次建归属、锁定行、检查版本与追加批次在同一事务内。清空也递增版本。读取时用同一语句关联版本与所有批次，缺批不能当成空历史。先查版本再独立查消息会在清空期间拼接两份快照。用[并发用例](../../integrations/nonchain-jdbc/src/test/java/io/github/nondirectional/nonchain/jdbc/JdbcConcurrencyTest.java)同时跑首次写入与已存在记录的多写入者竞争、读与清空交错。提交之后丢失回执是未确认写入，禁止当作版本冲突重放。回滚成功后才能恢复自动提交，回滚失败时重设可能提交残留写入。
+
+驱动的非致命错误和附加异常都不能传入公开诊断。只在操作体内净化异常会漏掉资源关闭故障。依赖 `getSuppressed()` 寻找致命错误也不可靠，异常可关闭附加记录，重复抛同一实例还会触发自抑制错误。在[统一关闭逻辑](../../integrations/nonchain-jdbc/src/main/java/io/github/nondirectional/nonchain/jdbc/JdbcWork.java)中明确执行一次关闭，在分类之前传播原始虚拟机错误或线程终止信号。用[故障注入](../../integrations/nonchain-jdbc/src/test/java/io/github/nondirectional/nonchain/jdbc/JdbcFailureTest.java)覆盖连接、语句和结果集发生双重故障的情况。
+
+真实数据库的[验证脚本](../../integrations/nonchain-jdbc/test-jdbc.sh)先固定本机 Docker 套接字，再创建临时容器并检查随机回环端口。仅检查 `127.0.0.1` 无法排除远程守护进程。用本机命令替身分别模拟 SSH 上下文和远程 `DOCKER_HOST`，两者都应在创建容器前退出。
+
 ## 构建与消费验证
 
 ```sh
