@@ -8,7 +8,9 @@ import java.util.Set;
 /** Limits are absent when the host has no reliable information about the model. */
 public record ModelCapabilities(OptionalLong contextWindow, OptionalInt maxOutputTokens, Set<Feature> features) {
     public enum Feature {
-        STREAMING, IMAGES, TOOLS, STRUCTURED_OUTPUT, MULTIPLE_SYSTEM_MESSAGES, PRIVATE_CONTEXT
+        STREAMING, IMAGES, TOOLS, STRUCTURED_OUTPUT, MULTIPLE_SYSTEM_MESSAGES, PRIVATE_CONTEXT,
+        /** The model sends exactly the visible input returned by its idempotent prepare method. */
+        MEASURABLE_INPUT
     }
 
     public ModelCapabilities {

@@ -25,7 +25,7 @@ public final class AgentRuntime implements AutoCloseable {
     private AgentRuntime(Builder builder) {
         var tools = new ToolExecutor(builder.authorization, builder.onToolAttempt, builder.before, builder.after,
                 builder.maxParallelTools, builder.effectRecorder);
-        engine = new RunEngine(tools, builder.diagnostics, builder.sessions);
+        engine = new RunEngine(tools, builder.diagnostics, builder.sessions, builder.tokenBudget);
         telemetry = builder.telemetry;
         contextProvider = builder.contextProvider;
         executor = builder.executor;
@@ -107,6 +107,7 @@ public final class AgentRuntime implements AutoCloseable {
         private BiConsumer<RunId, RuntimeException> diagnostics = (id, failure) -> {};
         private SessionStore sessions;
         private ContextProvider contextProvider;
+        private TokenBudget tokenBudget;
         private ToolEffectRecorder effectRecorder = (owner, effect) -> {};
         private Telemetry telemetry = Telemetry.off();
         private Executor executor = command -> Thread.ofVirtual().inheritInheritableThreadLocals(false).start(command);
@@ -191,6 +192,12 @@ public final class AgentRuntime implements AutoCloseable {
         /** Load one private snapshot per run. This disables content recording and raw diagnostics. */
         public Builder contextProvider(ContextProvider provider) {
             contextProvider = Objects.requireNonNull(provider, "context provider");
+            return this;
+        }
+
+        /** Check the exact input and cap the output of each request, including tool follow-ups. */
+        public Builder tokenBudget(TokenBudget budget) {
+            tokenBudget = Objects.requireNonNull(budget, "budget");
             return this;
         }
 

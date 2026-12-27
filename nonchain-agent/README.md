@@ -399,6 +399,44 @@ try (var app = AgentRuntime.builder().sessionStore(sessions)
 
 参见[资料加载与撤权](src/test/java/io/github/nondirectional/nonchain/agent/ContextProviderTest.java)、[每轮组装与历史](src/test/java/io/github/nondirectional/nonchain/agent/ContextAssemblyTest.java)和[本地兼容端点的错误回归](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderPrivacyTest.java)。
 
+## 每轮检查上下文预算
+
+模型窗口为 8192，预留输出 1024，可用输入为 7168。下面用固定计数演示边界。实际应用应提供适配该协议的估算器，例如 [Jtokkit 适配器](../integrations/nonchain-jtokkit/README.md)。
+
+```java
+var model = ScriptedChatModel.of(ModelResponse.text("完成"));
+var spec = AgentSpec.builder().name("reader").model(model).build();
+var request = RunRequest.builder().identity(new RunIdentity("org", "alice"))
+    .sessionId("files").input("只比较工期").build();
+
+for (long count : List.of(7168L, 7169L)) {
+    var budget = TokenBudget.reserveOutput(1024, (active, settings, prepared, streaming) -> count);
+    try (var app = AgentRuntime.builder().tokenBudget(budget).build()) {
+        var result = app.run(spec, request);
+        var estimate = result.estimates().getLast();
+        System.out.println(result.status() + " " + estimate.inputTokens() + "/" + estimate.inputLimitTokens());
+    }
+}
+model.assertExhausted();
+```
+
+只发送第一次请求。依次输出 `COMPLETED 7168/7168` 和 `BUDGET_EXCEEDED 7169/7168`。估算记录在 `result.estimates()` 中，包含被拒绝的有效计量。`usage()` 单独保留已完成调用的实际用量。未启用预算时不计量，窗口放宽并且仍具备所需能力时可继续运行。
+
+- 模型配置和实时声明都要提供窗口并支持 `MEASURABLE_INPUT`。从两者较小的窗口扣除完整预留，再与估算值比较。即使预留无效、配额为零或会话读取失败，结果与 Trace 也记录这个较小窗口。任一窗口未知时两处都显示未知。实际输出上限取预留、已配置默认值和两处已知输出上限中的最小值，只应用于本次请求。
+- 每次预检都先准备模型消息。估算器接收实际模型、本轮配置快照、只读请求和流式标志。按快照选择编码，避免重新读取模型时恰好遇到一次配置切换。它是受信宿主代码，即使输入私密也会读到正文。请计入消息分段、工具 Schema、协议开销和图片等内容。估算器必须可并发调用，无法计量时应抛出异常。
+- 超限请求不产生 `ModelStarted` 或模型 Trace，保留已完成的步骤与外部操作记录，不重放工具、不追加未完成的会话尾部。估算器或开始事件返回后，若模型声明、工具或 Skill 授权不再适用，停止发送。调用次数配额仍独立生效。
+- 工具和 Skill 的授权查询有可能阻塞。向准备函数、估算器或模型移交输入前，先核对授权，再读取配置和能力，最后复核授权，以免读模型声明期间撤销的 Skill 正文仍被交付。模型声明与权限查询须无副作用。独立服务之间没有原子快照。宿主与模型服务须在受理请求时保证配置和授权仍然有效，尤其要处理最后一次授权查询期间发生的配置变更。
+
+| 情况 | 结果 |
+| --- | --- |
+| 输入估算超过可用上限 | `BUDGET_EXCEEDED`，可查看本轮估算和上限 |
+| 缺少计量能力、准备期间更换模型或改变预留上限 | `FAILED`，`MODEL_INPUT_UNMEASURABLE` |
+| 窗口未知 | `FAILED`，`CONTEXT_WINDOW_UNAVAILABLE` |
+| 预留大于或等于窗口 | `FAILED`，`INVALID_TOKEN_BUDGET`。非正值在构造时拒绝 |
+| 估算器返回负数或抛出非致命异常 | `FAILED`，`TOKEN_ESTIMATE_FAILED`，原异常不进入诊断 |
+
+见[预算边界](src/test/java/io/github/nondirectional/nonchain/agent/TokenBudgetTest.java)、[授权查询与窗口切换](src/test/java/io/github/nondirectional/nonchain/agent/TokenBudgetGateTest.java)、[并行工具与恢复](src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecoveryTest.java)和[本地协议验证](../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderBudgetTest.java)。
+
 ## 持久化交互
 
 `TranscriptCodec` 的 JSON 格式版本为 1，与 `Session.version()` 的并发版本分开。下面的例子保存一组工具调用和回执。
@@ -433,9 +471,9 @@ System.out.println(TranscriptCodec.decode(json).equals(transcript));
 | --- | --- |
 | `COMPLETED` | 回答正常结束且已确认必需的会话写入，最后一个允许的请求也能成功 |
 | `STEP_LIMIT_REACHED` | 仍需下一步，普通轮次和收尾轮次已经用完 |
-| `BUDGET_EXCEEDED` | 本次请求的 `modelCallBudget` 次数配额已耗尽，0 表示零发送 |
+| `BUDGET_EXCEEDED` | `modelCallBudget` 次数配额已耗尽，或本轮输入超出 Token 预算 |
 | `CANCELLED` | 取消信号生效，后续步骤不再启动 |
-| `FAILED` | 会话读写、动态资料加载、外部操作记录或模型调用异常，外部操作结果未知，或模型未正常停止 |
+| `FAILED` | 会话读写、动态资料加载、预算配置与估算、外部操作记录或模型调用异常，外部操作结果未知，或模型未正常停止 |
 
 普通轮次结束且仍需继续时，只在第一轮收尾前追加一次收尾提示。调用配额包括收尾轮，和上下文 Token 预算分开计算。步数和调用配额同时耗尽时返回 `STEP_LIMIT_REACHED`。
 

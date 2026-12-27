@@ -17,6 +17,7 @@ final class RunState {
     private final List<Message> messages = new ArrayList<>();
     private final List<Message> additions = new ArrayList<>();
     private final List<Step> steps = new ArrayList<>();
+    private final List<TokenEstimate> estimates = new ArrayList<>();
     private Optional<TokenUsage> usage = Optional.empty();
     private OptionalLong window = OptionalLong.empty();
     private String output = "";
@@ -74,6 +75,10 @@ final class RunState {
         messages.add(Message.user("已达轮数上限，请立即收尾输出最终结果。"));
     }
 
+    void measured(TokenEstimate estimate) {
+        estimates.add(estimate);
+    }
+
     void beginCall() {
         inFlight = new StringBuilder();
     }
@@ -118,6 +123,6 @@ final class RunState {
             available = steps.getLast().response().text();
         }
         var total = inFlight == null ? usage : Optional.<TokenUsage>empty();
-        return new RunResult(id, status, available, steps, total, window, failure, effects.snapshot());
+        return new RunResult(id, status, available, steps, total, window, failure, effects.snapshot(), estimates);
     }
 }

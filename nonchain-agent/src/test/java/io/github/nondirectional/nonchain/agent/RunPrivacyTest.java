@@ -240,4 +240,89 @@ class RunPrivacyTest {
         assertFalse(metadata.containsKey("answer"));
         assertEquals(trace, TraceCodec.decode(TraceCodec.encode(trace)));
     }
+
+    @Test
+    void privateBudgetAndParallelFailuresDoNotExposeRawExceptionsToAnyObserver() {
+        for (var stage : List.of("load", "estimate", "model", "before", "after")) {
+            checkPrivateFailure(stage);
+        }
+    }
+
+    private static void checkPrivateFailure(String stage) {
+        record Empty() {}
+        var events = new ArrayList<RunEvent>();
+        var traces = new InMemoryTraceStore(1);
+        var observations = new AtomicInteger();
+        var actions = new AtomicInteger();
+        var thrown = new AtomicInteger();
+        var error = new IllegalStateException("sensitive-failure", new IllegalArgumentException("sensitive-cause"));
+        error.addSuppressed(new IllegalStateException("sensitive-suppressed"));
+        var read = Tool.define("read", "read", Empty.class, String.class, (ctx, args) -> {
+            actions.incrementAndGet();
+            return "sensitive-result";
+        });
+        boolean tools = stage.equals("before") || stage.equals("after");
+        var script = ScriptedChatModel.builder();
+        if (tools) {
+            script.reply(ModelResponse.tools(List.of(new ToolCall("a", "read", "{}"), new ToolCall("b", "read", "{}"))))
+                    .reply(ModelResponse.text("safe"));
+        } else if (stage.equals("model")) {
+            script.fail(() -> error);
+        }
+        var model = script.build();
+        var spec = AgentSpec.builder().name("bot").model(model).tools(read).build();
+        var request = input().allowContentRecording(true).onEvent(events::add).onText(ignored -> {}).build();
+        try (var app = AgentRuntime.builder().contextProvider(ctx -> {
+            if (stage.equals("load")) {
+                throw error;
+            }
+            return ContextSnapshot.of("trusted", List.of("sensitive-data"));
+        }).tokenBudget(TokenBudget.reserveOutput(10, (active, settings, r, s) -> {
+            if (stage.equals("estimate")) {
+                throw error;
+            }
+            return 1;
+        })).maxParallelTools(2).authorization(access -> true).beforeToolCall(access -> {
+            if (stage.equals("before")) {
+                thrown.incrementAndGet();
+                throw error;
+            }
+            return true;
+        }).afterToolCall((access, result) -> {
+            if (stage.equals("after")) {
+                thrown.incrementAndGet();
+                throw error;
+            }
+            return result;
+        }).telemetry(Telemetry.recording(traces, (owner, field, value) -> {
+            observations.incrementAndGet();
+            return value;
+        })).diagnostics((id, failure) -> observations.incrementAndGet()).build()) {
+            var result = app.start(spec, request, e -> {}).await();
+            if (tools) {
+                assertEquals(RunStatus.COMPLETED, result.status());
+                assertEquals(2, thrown.get());
+                assertEquals("safe", result.output());
+                assertEquals(List.of(new ToolAction("a", new ToolResult.Failed()),
+                        new ToolAction("b", new ToolResult.Failed())), result.steps().getFirst().toolResults());
+                assertEquals(List.of(Message.toolResult("a", "TOOL_FAILED"), Message.toolResult("b", "TOOL_FAILED")),
+                        model.calls().getLast().request().messages().stream()
+                                .filter(m -> m.role() == Message.Role.TOOL).toList());
+            } else {
+                var failure = switch (stage) {
+                    case "load" -> RunFailure.CONTEXT_LOAD_ERROR;
+                    case "estimate" -> RunFailure.TOKEN_ESTIMATE_FAILED;
+                    default -> RunFailure.MODEL_ERROR;
+                };
+                assertEquals(Optional.of(failure), result.failure());
+            }
+            assertEquals(stage.equals("after") ? 2 : 0, actions.get());
+            assertEquals(0, observations.get());
+            var trace = traces.find(SessionKey.of(spec, request), result.runId()).orElseThrow();
+            assertEquals(result.failure(), trace.failure());
+            assertEquals(new RunEvent.Terminal(result.runId(), result.status(), result.steps().size()), events.getLast());
+            assertFalse((TraceCodec.encode(trace) + events + result).contains("sensitive-"));
+            model.assertExhausted();
+        }
+    }
 }

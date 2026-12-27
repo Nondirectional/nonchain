@@ -1,6 +1,9 @@
 package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.model.Message;
+import io.github.nondirectional.nonchain.model.ModelCapabilities;
+import io.github.nondirectional.nonchain.model.ModelConfig;
+import io.github.nondirectional.nonchain.model.ModelRequest;
 import io.github.nondirectional.nonchain.model.ModelResponse;
 import io.github.nondirectional.nonchain.model.ToolCall;
 import io.github.nondirectional.nonchain.testkit.ScriptedChatModel;
@@ -37,16 +40,26 @@ class SideEffectRecoveryTest {
         return Tool.define(name, name, Empty.class, String.class, handler).withSideEffects();
     }
 
+    private enum Boundary { CALL_QUOTA, TOKEN_LIMIT, COMMIT_CONFLICT }
+
     @Test
     void parallelHandlersRunOnceWhenTheNextStepExceedsQuotaOrCommitConflicts() {
-        for (boolean budget : List.of(true, false)) {
+        for (var boundary : List.of(Boundary.CALL_QUOTA, Boundary.COMMIT_CONFLICT)) {
             for (boolean streaming : List.of(true, false)) {
-                verifyRecovery(budget, streaming);
+                verifyRecovery(boundary, streaming);
             }
         }
     }
 
-    private static void verifyRecovery(boolean budget, boolean streaming) {
+    @Test
+    void growthFromParallelResultsStopsTheNextRequestWithoutReplayingEitherEffect() {
+        for (boolean streaming : List.of(true, false)) {
+            verifyRecovery(Boundary.TOKEN_LIMIT, streaming);
+        }
+    }
+
+    private static void verifyRecovery(Boundary boundary, boolean streaming) {
+        boolean budget = boundary != Boundary.COMMIT_CONFLICT;
         var memory = new InMemorySessionStore();
         var writes = new AtomicInteger();
         var store = new SessionStore() {
@@ -78,16 +91,31 @@ class SideEffectRecoveryTest {
             keys.put("second", host.idempotencyKey().orElseThrow());
             return "result two";
         });
-        var model = budget ? ScriptedChatModel.of(CALLS) : ScriptedChatModel.of(CALLS, ModelResponse.text("done"));
+        var script = ScriptedChatModel.builder().reply(CALLS);
+        if (!budget) {
+            script.reply(ModelResponse.text("done"));
+        }
+        if (boundary == Boundary.TOKEN_LIMIT) {
+            script.config(new ModelConfig("small", ModelCapabilities.of(100, 25, ModelCapabilities.Feature.values())));
+        }
+        var model = script.build();
         var spec = AgentSpec.builder().name("bot").model(model).tools(first, second).build();
         var traces = new InMemoryTraceStore(1);
         var events = new ArrayList<RunEvent>();
-        var input = request().modelCallBudget(budget ? 1 : 2).onEvent(events::add);
+        var input = request().modelCallBudget(boundary == Boundary.CALL_QUOTA ? 1 : 2).onEvent(events::add);
         if (streaming) {
             input.onText(ignored -> {});
         }
-        try (var runtime = AgentRuntime.builder().maxParallelTools(2).authorization(access -> true)
-                .sessionStore(store).telemetry(Telemetry.metadata(traces)).toolEffectRecorder((owner, effect) -> {
+        var estimates = new ArrayList<ModelRequest>();
+        var builder = AgentRuntime.builder().maxParallelTools(2).authorization(access -> true);
+        if (boundary == Boundary.TOKEN_LIMIT) {
+            builder.tokenBudget(TokenBudget.reserveOutput(10, (active, settings, message, stream) -> {
+                estimates.add(message);
+                return message.messages().stream().anyMatch(m -> m.role() == Message.Role.TOOL) ? 91 : 1;
+            }));
+        }
+        try (var runtime = builder.sessionStore(store).telemetry(Telemetry.metadata(traces))
+                .toolEffectRecorder((owner, effect) -> {
                     assertEquals(HOME, owner);
                     records.add(effect);
                     if (effect.status() == RETURNED && effect.position() == 2) {
@@ -116,9 +144,19 @@ class SideEffectRecoveryTest {
             }
             assertEquals(List.of(new ToolAction("a", new ToolResult.Success("result one")),
                     new ToolAction("b", new ToolResult.Success("result two"))), result.steps().getFirst().toolResults());
+            var nextInput = List.of(Message.user("input"), CALLS.asMessage(), Message.toolResult("a", "result one"),
+                    Message.toolResult("b", "result two"));
+            if (boundary == Boundary.TOKEN_LIMIT) {
+                assertEquals(2, estimates.size());
+                assertEquals(nextInput, estimates.getLast().messages());
+                assertEquals(List.of(new TokenEstimate(1, 1, 90, 10, 10),
+                        new TokenEstimate(2, 91, 90, 10, 10)), result.estimates());
+                assertEquals(1, events.stream().filter(RunEvent.ModelStarted.class::isInstance).count());
+            } else {
+                assertTrue(result.estimates().isEmpty());
+            }
             if (!budget) {
-                assertEquals(List.of(Message.user("input"), CALLS.asMessage(), Message.toolResult("a", "result one"),
-                        Message.toolResult("b", "result two")), model.calls().getLast().request().messages());
+                assertEquals(nextInput, model.calls().getLast().request().messages());
             }
             assertEquals(List.of(new RunEvent.Terminal(result.runId(), result.status(), result.steps().size())),
                     events.stream().filter(RunEvent.Terminal.class::isInstance).toList());

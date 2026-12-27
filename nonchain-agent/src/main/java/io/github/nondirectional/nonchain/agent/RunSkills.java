@@ -74,6 +74,10 @@ final class RunSkills {
         return List.copyOf(messages);
     }
 
+    boolean hasInstructions() {
+        return !active.isEmpty();
+    }
+
     boolean hasSystemInstruction() {
         return active.stream().anyMatch(entry -> !entry.loaded.skill.userMessage());
     }

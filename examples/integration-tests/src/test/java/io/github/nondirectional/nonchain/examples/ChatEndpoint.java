@@ -17,9 +17,15 @@ final class ChatEndpoint implements AutoCloseable {
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
     private final boolean reject;
+    private final String answerJson;
 
     ChatEndpoint(boolean reject) throws IOException {
+        this(reject, "answer");
+    }
+
+    ChatEndpoint(boolean reject, String answer) throws IOException {
         this.reject = reject;
+        answerJson = mapper.writeValueAsString(answer);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/chat/completions", this::handle);
         server.start();
@@ -43,15 +49,15 @@ final class ChatEndpoint implements AutoCloseable {
                 content = "{\"error\":{\"message\":\"secret-error secret-reference secret-input\"}}";
             } else if (stream) {
                 content = """
-                        data: {"choices":[{"index":0,"delta":{"content":"answer"},"finish_reason":"stop"}]}
+                        data: {"choices":[{"index":0,"delta":{"content":%s},"finish_reason":"stop"}]}
 
                         data: [DONE]
 
-                        """;
+                        """.formatted(answerJson);
             } else {
                 content = """
-                        {"choices":[{"index":0,"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}]}
-                        """;
+                        {"choices":[{"index":0,"message":{"role":"assistant","content":%s},"finish_reason":"stop"}]}
+                        """.formatted(answerJson);
             }
             byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", stream && !reject ? "text/event-stream" : "application/json");

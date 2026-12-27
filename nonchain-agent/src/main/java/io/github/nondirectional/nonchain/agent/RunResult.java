@@ -11,7 +11,13 @@ import java.util.OptionalLong;
 /** Content-bearing result for the authorized caller. A partial answer may accompany a non-success state. */
 public record RunResult(RunId runId, RunStatus status, String output, List<Step> steps,
                         Optional<TokenUsage> usage, OptionalLong contextWindow, Optional<RunFailure> failure,
-                        List<ToolEffect> effects) {
+                        List<ToolEffect> effects, List<TokenEstimate> estimates) {
+    public RunResult(RunId runId, RunStatus status, String output, List<Step> steps,
+                     Optional<TokenUsage> usage, OptionalLong contextWindow, Optional<RunFailure> failure,
+                     List<ToolEffect> effects) {
+        this(runId, status, output, steps, usage, contextWindow, failure, effects, List.of());
+    }
+
     public RunResult(RunId runId, RunStatus status, String output, List<Step> steps,
                      Optional<TokenUsage> usage, OptionalLong contextWindow, Optional<RunFailure> failure) {
         this(runId, status, output, steps, usage, contextWindow, failure, List.of());
@@ -22,6 +28,14 @@ public record RunResult(RunId runId, RunStatus status, String output, List<Step>
         Objects.requireNonNull(output, "output");
         steps = List.copyOf(steps);
         effects = List.copyOf(effects);
+        estimates = List.copyOf(estimates);
+        int lastStep = 0;
+        for (var estimate : estimates) {
+            if (estimate.step() < lastStep || estimate.step() > (long) steps.size() + 1) {
+                throw new IllegalArgumentException("Inconsistent estimate history");
+            }
+            lastStep = estimate.step();
+        }
         long previous = 0;
         for (var effect : effects) {
             if (!runId.equals(effect.runId()) || effect.status() == ToolEffect.Status.PENDING

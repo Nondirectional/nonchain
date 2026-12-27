@@ -52,6 +52,12 @@ var usage = response.usage();
 
 在仓库根目录运行 `mvn -f nonchain-parent/pom.xml -pl :nonchain-openai -am clean test`。参见[类型推导](src/test/java/io/github/nondirectional/nonchain/model/StructuredSchemaTest.java)、[解析与字段校验](src/test/java/io/github/nondirectional/nonchain/model/StructuredOutputTest.java)、[请求隔离与终止检查](src/test/java/io/github/nondirectional/nonchain/model/StructuredGenerationTest.java)和[实际 HTTP 与流式报文](../providers/nonchain-openai/src/test/java/io/github/nondirectional/nonchain/openai/StructuredTransportTest.java)。
 
+## 可计量的输入
+
+`ModelCapabilities.Feature.MEASURABLE_INPUT` 表示模型保证 `prepare` 幂等，并且实际调用使用该方法返回的可见消息、工具和输出约束。准备阶段应先合入请求默认值并完成角色及内容规范化。不要在协议编码或发送阶段悄悄追加指令、工具或改写输出上限。无法满足时请省略该能力，仍可进行普通调用。
+
+`RequestTokenEstimator.estimate(model, config, prepared, streaming)` 按实际输入返回非负数，须计入相关协议开销。按准备请求时绑定的 `config` 选择编码，`model` 只用于识别适配器。配置和能力查询应无副作用，实际发送时由适配器保证输入和配置仍与获准快照一致。计量发生在分发之前，模型的响应仍可通过 `usage()` 独立报告实际用量。估算器与模型都可能接收私密输入。参见 [Agent 的预留与停止规则](../nonchain-agent/README.md#每轮检查上下文预算)和 [Jtokkit 适配器](../integrations/nonchain-jtokkit/README.md)。
+
 ## 工具参数
 
 `ToolParameters.of(Input.class)` 为工具的输入记录生成 `schema()`，`parse(json)` 返回新的记录实例。缺少参数文本或传入空白文本时按空对象解析，必填字段仍须提供。工具专用的以下规则不改变上文 `StructuredOutput` 的类型限制。

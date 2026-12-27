@@ -9,6 +9,7 @@ import java.util.function.BiConsumer;
 /** One driver for blocking and streaming models. Only the outermost call publishes a terminal event. */
 final class RunEngine {
     private final StepExecutor executor;
+    private final RequestPlanner planner;
     private final SessionStore sessions;
     private final BiConsumer<RunId, RuntimeException> diagnostics;
 
@@ -17,12 +18,14 @@ final class RunEngine {
     }
 
     RunEngine(ToolDispatcher tools, BiConsumer<RunId, RuntimeException> diagnostics) {
-        this(tools, diagnostics, null);
+        this(tools, diagnostics, null, null);
     }
 
-    RunEngine(ToolDispatcher tools, BiConsumer<RunId, RuntimeException> diagnostics, SessionStore sessions) {
+    RunEngine(ToolDispatcher tools, BiConsumer<RunId, RuntimeException> diagnostics, SessionStore sessions,
+              TokenBudget budget) {
         this.sessions = sessions;
-        executor = new StepExecutor(tools);
+        planner = new RequestPlanner(tools, budget);
+        executor = new StepExecutor(tools, planner);
         this.diagnostics = diagnostics;
     }
 
@@ -58,6 +61,9 @@ final class RunEngine {
             if (stopped && signalFailure == null) {
                 return run.state.finish(run.id, RunStatus.CANCELLED);
             }
+            if (signalFailure == null && failure instanceof TokenBudget.Stop limit) {
+                return limit.finish(run);
+            }
             diagnose(run, signalFailure == null ? failure : signalFailure);
             return run.state.fail(run.id, RunFailure.MODEL_ERROR);
         }
@@ -68,10 +74,9 @@ final class RunEngine {
         var state = run.state;
         var cancellation = run.cancellation;
         cancellation.throwIfCancelled();
-        // Retain the published window even when the first step cannot be prepared.
-        // StepExecutor reads fresh limits for dispatch. This observation never authorizes a call.
+        // Initial metadata survives a quota or session exit. It never authorizes a call.
         try {
-            state.contextWindow(run.spec.model().capabilities().contextWindow());
+            planner.observeWindow(run);
         } catch (VirtualMachineError | ThreadDeath fatal) {
             throw fatal;
         } catch (Throwable failure) {
@@ -103,7 +108,7 @@ final class RunEngine {
         }
         if (run.contextProvider != null && run.request.modelCallBudget() > 0) {
             cancellation.throwIfCancelled();
-            StepExecutor.checkContextSupport(run);
+            planner.checkContextSupport(run);
             cancellation.throwIfCancelled();
             try {
                 run.context = Objects.requireNonNull(run.contextProvider.load(new RunContext(run)));

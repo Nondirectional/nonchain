@@ -161,6 +161,14 @@ for (var entry : source.entrySet()) {
 
 Skill 策略回调也可能撤回模型的私密、流式、工具或多系统消息能力。读取模型声明期间也可能反向撤销 Skill。交给 `prepare` 前和实际发送前都要在读取两处能力声明的前后复核授权。仅拦截发送仍可能把资料交给已经无权处理的准备函数。私密适配器还能从 JVM 接口抛出带正文的受检异常，须返回统一失败结果并保留终态和 Trace。用[本地兼容端点](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderPrivacyTest.java)分别接收同步和流式请求，在错误正文回显资料标记，核对适配器观察器、Agent 录制策略和诊断零调用，进度、Trace 和公开错误不含标记。
 
+## Token 预算与计量
+
+预算检查以 `ChatModel.prepare` 返回的可见输入为准。配置和实时声明都需明确支持 `MEASURABLE_INPUT` 并给出窗口，取较小窗口。在校验预留前把交集写入结果与 Trace，任一窗口未知时交集也未知。先将本次输出上限设为预留、默认值和两处已知上限的最小值，再准备请求。输入上限仍需扣除完整预留。例如窗口 100、预留 20、默认输出 12 时，实际只允许模型生成 12，输入 80 可发，81 停止。用减法计算可用量，避免估算值与预留相加导致 `Long.MAX_VALUE` 溢出。
+
+估算器是可读取私密资料的受信边界。必须按本轮准备请求时绑定的 `ModelConfig` 选择编码。在估算中重读 `model.config()` 会在短暂切换时把较大的请求按另一种编码放行。[分发回归](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderBudgetTest.java)覆盖两种传输。按本轮已授权的 Schema、规范化消息和传输模式估算，估算器和模型开始监听器返回后均须重新检查两处模型声明、Skill、授权工具和取消信号。过期的计量不能授权另一个模型或一份改写后的请求。[预算测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/TokenBudgetTest.java)在这两个时间点分别切换模型、窗口、工具和权限。超限时不启动本次模型调用，保留有效估算和已完成步骤的实际用量，不重放[并行工具](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/SideEffectRecoveryTest.java)。
+
+[Jtokkit 适配器](../../integrations/nonchain-jtokkit/README.md)按普通文本模式计量特殊词元字面量。不能用 Schema 的脱敏字符串、工具名称或图片 URL 长度代替完整输入计量。[兼容服务测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderPrivacyTest.java)核对同步与流式实际发出的单次上限，接着直接复用同一模型，确认默认值和观察权限没有被覆盖。
+
 ## 构建与消费验证
 
 ```sh
