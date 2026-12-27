@@ -687,3 +687,19 @@
 - 记录　复现并修复窗外冲突、极值向量、完整响应超时、错误分类、过滤前维度检查与正文读写上限。宿主授权覆盖后续重构各项决策和本地提交。
 - 记录　dispatch: worker=0 reviewer=3 (~8m)，主会话调研、实现、复验和提交。
 - 待办　P6-06 带可回查来源与无命中状态的 RAG 问答。
+
+
+## Session 39: P6-06 带可回查引用的 RAG 问答
+<!-- nonllis:session 39 -->
+
+- **Date**: 2026-12-28 · **Task**: 12-28-p6-06-cited-answers · **Branch**: `main`
+- 摘要　串联 UTF-8 文档、版本化入库、检索与私密回答，返回可回查的来源，空命中时不调用回答模型。
+- 提交　`73beb5df6f8370b595f3fc94ac6d92ce06e30cf8` feat(rag): 支持带来源的私密问答与显式无命中，完成 P6-06
+- 验证　mvn -o -f nonchain-parent/pom.xml clean verify 通过 930 项。根 mvn -o clean verify 在 JDK 11、17、21 分别通过 628、628、1558 项。专项 24 项各 5 轮和旧版 116 项通过。
+- 验证　mvn -o -f nonchain-parent/pom.xml -pl :nonchain-rag -am clean verify 与 Javadoc 通过，RAG 142 项。:integration-tests -am clean verify 通过 872 项。4 类问答测试各 300 轮、回环 HTTP 各 10 轮、真实 ES 9.5.5 组合 3 轮通过。
+- 验证　javac --release 21 -Xlint:all -Werror、jdeps、外部 BOM 示例、错误原因与实时上限复验、628 来源核对、255 个文档链接、37 个锚点和 git diff --check 通过。
+- 复核　independent review (acp_reviewer /root/p606_gate /root/p606_recheck /root/p606_final): 独立复审和终审通过，核对最终 18 个文件、私密调用、引用与排序、无命中、配置复核、错误分类、并发隔离、示例及规范。
+- 记录　来源按实际发送给模型的最终片段绑定。模型生成的文档标识不能改写引用。授权的空结果显式返回 NO_MATCH。自动混合检索和指定条件的纯文本或混合检索共用回答协议。
+- 记录　复现并修复了空重排后的范围复核、空白与截断原因区分、配置默认值超出实时上限的问题，补充准备期更换模型标识保护并复验。
+- 记录　dispatch: worker=0 reviewer=3 (~6m)，主会话完成调研、实现、验证与收尾。
+- 待办　P6-07 合并 JDBC 逻辑，在真实 MySQL 与 PostgreSQL 上验证存储。

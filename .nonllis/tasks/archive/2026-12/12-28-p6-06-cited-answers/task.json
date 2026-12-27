@@ -1,9 +1,9 @@
 {
   "name": "12-28-p6-06-cited-answers",
   "title": "P6-06 带可回查引用的 RAG 问答",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-12-28",
-  "completed_at": null,
+  "completed_at": "2026-12-28",
   "branch": "main",
   "parent": null,
   "notes": "",
