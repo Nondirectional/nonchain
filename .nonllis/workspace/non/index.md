@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 43
+- **Total Sessions**: 44
 - **Last Active**: 2026-12-28
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~769 | Active |
+| `journal-1.md` | ~785 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 44 | 2026-12-28 | P7-04 统一 1.0 文档并演示旧数据核验 | `9ef94e9a483d0206b85218ead96ccc902366ba1e` | `main` |
 | 43 | 2026-12-28 | P7-03 统一 Java 21 根构建和检查模块边界 | `0b63c4d032fd21806ce4e6d8b514cf22f8870095` | `main` |
 | 42 | 2026-12-28 | P7-02 多用户 Personal Agent 端到端验收 | `e09a3c3da6583147e07794f88b08fcbe0d061ee2` | `main` |
 | 41 | 2026-12-28 | P7-01 十个可运行的 Java 21 应用 | `bcea64667bad36249aab5fbd48df214ec1269acf` | `main` |
