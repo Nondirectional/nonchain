@@ -1,13 +1,14 @@
 package io.github.nondirectional.nonchain.rag;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** An in-process store. All writers for one scope use a single short publication lock. */
-public final class InMemoryKnowledgeStore implements KnowledgeStore {
+public final class InMemoryKnowledgeStore implements RecallBackend {
     /**
      * Host-side factory. Only pass the selected view to an application that must not
      * be able to change its own scope.
@@ -53,5 +54,14 @@ public final class InMemoryKnowledgeStore implements KnowledgeStore {
         documents.put(document.key(), document);
         dimensions = document.dimensions();
         return document;
+    }
+
+    @Override
+    public Recall recall(SearchQuery query, RetrievalWindows windows) {
+        List<IndexedDocument> snapshot;
+        synchronized (this) {
+            snapshot = List.copyOf(documents.values());
+        }
+        return InMemoryRecall.rank(snapshot, query, windows);
     }
 }

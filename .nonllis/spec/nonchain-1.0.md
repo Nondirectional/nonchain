@@ -239,6 +239,14 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 
 在读取存储前固定全部输入，按原顺序批量向量化。若每批成功就写入，第二批缺项时读者会见到不完整版本。全部批次通过个数、维度与非零检查后，调用一次 `putIfAbsent` 发布整版。提交回执丢失时可用同一版本重试。并发计算允许产生不同向量，索引先核对存储返回的键。键错误属于存储契约异常，抛出 `IllegalStateException`。同一键下原文、顺序或字段不同才抛出 `VersionConflictException`，提示调用方使用新版本。用[故障重试](../../nonchain-rag/src/test/java/io/github/nondirectional/nonchain/rag/KnowledgeIndexTest.java)和[同步写入](../../nonchain-rag/src/test/java/io/github/nondirectional/nonchain/rag/ConcurrentIndexTest.java)检查批次间不可见、唯一赢家与回执丢失。
 
+## 召回、评分和相邻片段
+
+每路召回、融合候选数和最终条数各设上限。Java 客户端对两路完整结果检查范围和引用一致性，再对合法结果截窗。只检查截窗后的片段会漏掉窗外同引用的矛盾正文。例如向量路按顺序返回 B、A，词项路也返回 A，两个 A 的页码不同。即使向量窗口只有 1 也要拒绝整次检索，评分和成功遥测都应为零次。参见[窗外冲突测试](../../nonchain-rag/src/test/java/io/github/nondirectional/nonchain/rag/RetrieverTest.java)。
+
+融合后先交付完整候选批次，重排完成才截取最终结果。提前取前三会让第四名失去进入前三的机会。评分服务只能通过批次下标选择原引用和字段，不采纳响应附带的替代正文。用[回环映射测试](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/RerankMappingTest.java)发送相同原文、不同页码的两个片段，验证响应下标 2、0 能分别回到第 9 页和第 7 页。相邻片段按完整文档版本查找，边界标志检查实际请求窗口以外的内容。
+
+诊断与遥测分开启用，只交付统计和固定名称。遥测回调处隔离非致命错误，避免监听器的断言错误吞掉业务结果。只捕获 `RuntimeException` 会漏掉该路径。负向测试应在回调中计数并在调用结束后断言，防止回调内的 `fail()` 也被隔离。
+
 ## 构建与消费验证
 
 ```sh

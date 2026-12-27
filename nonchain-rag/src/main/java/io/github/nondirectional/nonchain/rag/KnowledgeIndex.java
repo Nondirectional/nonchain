@@ -24,6 +24,14 @@ public final class KnowledgeIndex {
         return new Builder();
     }
 
+    /** Creates a retriever using this index's model and bound storage view. */
+    public Retriever retriever() {
+        if (store instanceof RecallBackend backend) {
+            return new Retriever(scope, backend, embeddings);
+        }
+        throw new UnsupportedOperationException("This knowledge store does not support recall");
+    }
+
     /** Indexes plain paragraphs in order. Use {@link #upsertEntries} for additional source attributes. */
     public List<ChunkRef> upsert(String documentId, String version, List<String> paragraphs) {
         var entries = new ArrayList<IndexEntry>();

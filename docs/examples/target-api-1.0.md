@@ -221,6 +221,8 @@ result.failure().ifPresentOrElse(
 
 [入库示例](../../nonchain-rag/README.md)给出宿主如何绑定范围、设置批次和保留来源位置。同一版本重试直接复用已提交片段，正文、顺序或字段变化时请更新版本。
 
+[检索示例](../../nonchain-rag/README.md#召回融合和重排)展示如何独立配置两路召回窗口。Java 客户端融合后才取重排候选，评分服务只接收问题和候选文本。用 `Reranker.of(scoringModel)` 将响应下标关联回原片段。
+
 - **最小依赖**　`nonchain-document` 和 `nonchain-rag`。应用把切分后的段落交给索引模块。
 - **宿主输入**　UTF-8 文档 `bytes` 的首段是“访客须在前台登记”。宿主将 `store` 限定在本租户的空知识库内，并提供向量模型 `embeddings`、重排器 `reranker` 和回答模型 `model`。
 

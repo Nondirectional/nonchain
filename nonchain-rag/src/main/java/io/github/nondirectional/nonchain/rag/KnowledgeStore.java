@@ -19,4 +19,12 @@ public interface KnowledgeStore {
      * the same version and input. No partial version may be visible.
      */
     IndexedDocument putIfAbsent(IndexedDocument document);
+
+    /** Returns neighbors in this scope and version only. The center must exist. */
+    default ContextExpansionResult expand(ContextExpansionRequest request) {
+        var key = request.center().document();
+        scope().require(key);
+        var document = find(key).orElseThrow(() -> new IllegalArgumentException("Unknown center chunk"));
+        return ContextExpansionResult.expand(document, request);
+    }
 }

@@ -58,7 +58,7 @@
 - [x] **P6-01** 迁移[类型安全的工作流](#工作流与-rag)，验证条件路由、快照隔离、失败事件和恰好达到步数上限的行为。 [评审分流](../../nonchain-workflow/README.md) · [步数边界](../../nonchain-workflow/src/test/java/io/github/nondirectional/nonchain/workflow/StepLimitTest.java) · [快照](../../nonchain-workflow/src/test/java/io/github/nondirectional/nonchain/workflow/StateSnapshotTest.java)
 - [x] **P6-02** 迁移文档解析、OCR、清洗和切分，使用原有样例验证正文顺序、来源与片段位置。 [文档用法](../../nonchain-document/README.md) · [原件检查](../../nonchain-document/src/test/java/io/github/nondirectional/nonchain/document/DocumentSamplesTest.java)
 - [x] **P6-03** 串联文档入库与向量化，验证同一版本重复导入不会新增重复片段。 [版本化写入与重试](../../nonchain-rag/README.md)
-- [ ] **P6-04** 拆分召回、融合、重排序和最终截断，验证初排第 4 名可以经重排进入前 3 名。
+- [x] **P6-04** 拆分召回、融合、重排序和最终截断，验证初排第 4 名可以经重排进入前 3 名。 [检索与重排](../../nonchain-rag/README.md#召回融合和重排)
 - [ ] **P6-05** 接入 Elasticsearch，验证向量、BM25、混合检索、过滤、跨知识库隔离以及无命中处理。
 - [ ] **P6-06** 完成带引用的 RAG 问答示例，验证回答能定位到来源文档与片段，无命中时明确返回该状态。
 - [ ] **P6-07** 合并 JDBC 存储公共逻辑，在真实 MySQL 和 PostgreSQL 上验证建表、会话追加和 Trace 读写。
