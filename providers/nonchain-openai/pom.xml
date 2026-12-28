@@ -14,7 +14,7 @@
   <description>Chat, embedding and reranking adapters for compatible model endpoints.</description>
 
   <properties>
-    <openai.version>4.43.0</openai.version>
+    <openai.version>5.12.1</openai.version>
   </properties>
 
   <dependencies>
