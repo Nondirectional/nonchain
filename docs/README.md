@@ -18,7 +18,7 @@
 
 ## 验证与升级
 
-- [1.0.0 本地发行说明](overview/release-1.0.md)提供分发包校验、独立消费和从源码重建的步骤。
+- [1.0.1 本地发行说明](overview/release-1.0.md)提供分发包校验、独立消费和从源码重建的步骤。
 - [示例和测试入口](examples/overview.md)说明本机运行、隔离消费和真实存储验证各覆盖什么。
 - [脚本化测试](../nonchain-testkit/README.md)展示如何使用合成输入和有序响应验证模型调用。
 - [重构路线图](overview/refactor-1.0.md)保留验收条件。[迁移清单](overview/test-migration-1.0.md)可从旧测试方法定位新套件。

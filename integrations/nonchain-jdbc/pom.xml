@@ -5,7 +5,7 @@
   <parent>
     <groupId>io.github.nondirectional</groupId>
     <artifactId>nonchain-parent</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
     <relativePath>../../nonchain-parent/pom.xml</relativePath>
   </parent>
 

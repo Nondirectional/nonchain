@@ -1,23 +1,23 @@
-# Nonchain 1.0.0 本地发行说明
+# Nonchain 1.0.1 本地发行说明
 
-本版面向 Java 21。可以从本地标签 `v1.0.0` 构建，也可以使用已生成的 Maven 分发包。此发行流程不向 Maven Central、GitHub 或其他远程仓库上传制品，未附带签名。升级已有应用前先读[破坏性变更和旧数据处理](../migrations/upgrade-1.0.md)。
+本版面向 Java 21。可以从本地标签 `v1.0.1` 构建，也可以使用已生成的 Maven 分发包。此发行流程不向 Maven Central、GitHub 或其他远程仓库上传制品，未附带签名。升级已有应用前先读[破坏性变更和旧数据处理](../migrations/upgrade-1.0.md)。
 
 ## 直接使用分发包
 
-分发文件是 `nonchain-1.0.0.zip` 和同目录的 `nonchain-1.0.0.zip.sha256`。ZIP 内含 `SHA256SUMS` 和 Maven 本地仓库布局的 `repository/`。其中只有项目自身的 46 个文件。
+分发文件是 `nonchain-1.0.1.zip` 和同目录的 `nonchain-1.0.1.zip.sha256`。ZIP 内含 `SHA256SUMS` 和 Maven 本地仓库布局的 `repository/`。其中只有项目自身的 46 个文件。
 
 | 坐标 | 内容 | 文件数 |
 | --- | --- | ---: |
-| `io.github.nondirectional:nonchain-parent:1.0.0` | 父 POM | 1 |
-| `io.github.nondirectional:nonchain-bom:1.0.0` | 统一 11 个库版本的 BOM | 1 |
+| `io.github.nondirectional:nonchain-parent:1.0.1` | 父 POM | 1 |
+| `io.github.nondirectional:nonchain-bom:1.0.1` | 统一 11 个库版本的 BOM | 1 |
 | [11 个库](module-boundaries-1.0.md#仓库内依赖图) | 每个库的 POM、主 JAR、`sources` 和 `javadoc` 附件 | 44 |
 
 先核对文件来源。在包含 ZIP 的目录执行以下命令。本例使用 Bash、`sha256sum` 和 `unzip`，每次解压到一个新目录，保留原来的 Maven 本地仓库。
 
 ```sh
-sha256sum -c nonchain-1.0.0.zip.sha256 &&
+sha256sum -c nonchain-1.0.1.zip.sha256 &&
 work=$(mktemp -d) &&
-unzip -q nonchain-1.0.0.zip -d "$work" &&
+unzip -q nonchain-1.0.1.zip -d "$work" &&
 (cd "$work" && sha256sum -c SHA256SUMS) &&
 repo="$work/repository"
 ```
@@ -44,14 +44,14 @@ python3 scripts/test_verify_modules.py
 python3 scripts/test_local_docker.py
 python3 scripts/test_package_release.py
 python3 scripts/package-release.py
-(cd build/releases && sha256sum -c nonchain-1.0.0.zip.sha256)
+(cd build/releases && sha256sum -c nonchain-1.0.1.zip.sha256)
 ```
 
 `release` 在默认构建上附加源码和 API 文档。`mvn -Prelease clean install` 会把附件一并安装到本地 Maven 仓库。根聚合工程和示例参与验证，跳过安装。所有项目默认跳过部署。CI 同时开启 `coverage,release`，保留原有 JaCoCo 报告和模块检查。
 
 [打包脚本](../../scripts/package-release.py)从各库的 `target/` 和项目 POM 取包，核对坐标、类文件、源码和文档。输出位于 `build/releases/`，不纳入 Git。版本相同且内容一致时可以重复执行。原输出不同则停止，先核对工具链、源码和已有发行物，在独立目录重建并比较摘要。
 
-复验时使用同一套 JDK、Maven、Python 和第三方依赖，在两份干净源码中分别执行以上命令。在第二份源码的 `build/releases` 目录内，用第一份源码产生的校验文件核对第二份 ZIP，例如 `sha256sum -c /tmp/first/build/releases/nonchain-1.0.0.zip.sha256`。跨工具链版本的 Javadoc 和字节码可能有差异。
+复验时使用同一套 JDK、Maven、Python 和第三方依赖，在两份干净源码中分别执行以上命令。在第二份源码的 `build/releases` 目录内，用第一份源码产生的校验文件核对第二份 ZIP，例如 `sha256sum -c /tmp/first/build/releases/nonchain-1.0.1.zip.sha256`。跨工具链版本的 Javadoc 和字节码可能有差异。
 
 ## 集成验证
 

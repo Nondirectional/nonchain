@@ -1,6 +1,6 @@
-# 安装 Nonchain 1.0.0
+# 安装 Nonchain 1.0.1
 
-使用 JDK 21 和 Maven 3.9。可以从本仓库安装到本地 Maven 仓库，也可以[校验并解压 1.0.0 分发包](release-1.0.md#直接使用分发包)。两种方式使用同一份 BOM。以下默认以源码安装为例。使用分发包时，每条应用构建命令都要加上 `-Dmaven.repo.local="$repo"`。
+使用 JDK 21 和 Maven 3.9。可以从本仓库安装到本地 Maven 仓库，也可以[校验并解压 1.0.1 分发包](release-1.0.md#直接使用分发包)。两种方式使用同一份 BOM。以下默认以源码安装为例。使用分发包时，每条应用构建命令都要加上 `-Dmaven.repo.local="$repo"`。
 
 ## 构建库
 
@@ -33,7 +33,7 @@ mvn clean install
       <dependency>
         <groupId>io.github.nondirectional</groupId>
         <artifactId>nonchain-bom</artifactId>
-        <version>1.0.0</version>
+        <version>1.0.1</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
