@@ -4,13 +4,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -41,6 +46,25 @@ class OcrEngineTest {
         var failure = assertThrows(IOException.class, () -> invoke("sleep", Duration.ofSeconds(2)));
         assertTrue(failure.getMessage().contains("timed out"));
         assertClean();
+    }
+
+    @Test
+    void failedTerminationPreservesTheReadTimeout() {
+        var process = new StubbornProcess(false);
+        var failure = assertThrows(IOException.class, () -> OcrProcess.readAndStop(process, NORMAL));
+        assertEquals("OCR timed out", failure.getMessage());
+        assertEquals(1, failure.getSuppressed().length);
+        assertEquals("OCR process did not terminate", failure.getSuppressed()[0].getMessage());
+        assertTrue(process.destroyed);
+    }
+
+    @Test
+    void aStandaloneCleanupFailureIsReported() {
+        var process = new StubbornProcess(true);
+        var failure = assertThrows(IOException.class, () -> OcrProcess.readAndStop(process, NORMAL));
+        assertEquals("OCR process did not terminate", failure.getMessage());
+        assertEquals(0, failure.getSuppressed().length);
+        assertTrue(process.destroyed);
     }
 
     @Test
@@ -90,6 +114,31 @@ class OcrEngineTest {
         assertFalse(Files.exists(Path.of(Files.readString(directory.resolve("image")))));
         long pid = Long.parseLong(Files.readString(directory.resolve("pid")));
         assertTrue(ProcessHandle.of(pid).isEmpty());
+    }
+
+    private static final class StubbornProcess extends Process {
+        private final boolean readCompletes;
+        private boolean destroyed;
+
+        StubbornProcess(boolean readCompletes) {
+            this.readCompletes = readCompletes;
+        }
+
+        @Override public OutputStream getOutputStream() { return OutputStream.nullOutputStream(); }
+        @Override public InputStream getInputStream() { return new ByteArrayInputStream(new byte[0]); }
+        @Override public InputStream getErrorStream() { return InputStream.nullInputStream(); }
+        @Override public int waitFor() { throw new AssertionError("OCR must wait with a deadline"); }
+        @Override public boolean waitFor(long timeout, TimeUnit unit) { return readCompletes && !destroyed; }
+        @Override public int exitValue() { return 0; }
+        @Override public boolean isAlive() { return true; }
+        @Override public Stream<ProcessHandle> descendants() { return Stream.empty(); }
+        @Override public void destroy() { throw new AssertionError("OCR must stop the process forcibly"); }
+
+        @Override
+        public Process destroyForcibly() {
+            destroyed = true;
+            return this;
+        }
     }
 
     public static final class Child {

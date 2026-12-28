@@ -48,7 +48,6 @@ class ModelDeltaTest {
         assertEquals(0, next.index());
         assertEquals("{\"qu", first.argumentsDelta());
         assertEquals("ery\":", next.argumentsDelta());
-        assertEquals("{\"query\":", first.argumentsDelta() + next.argumentsDelta());
         assertEquals(first.index(), next.index());
         assertThrows(IllegalArgumentException.class, () -> new ModelDelta.ToolFragment(-1, null, null, null));
     }

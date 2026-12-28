@@ -2,8 +2,10 @@ package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.model.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -12,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static io.github.nondirectional.nonchain.model.ModelCapabilities.Feature.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -148,27 +151,17 @@ class TokenBudgetGateTest {
         }
     }
 
-    @Test
-    void theLastModelReadCannotHandOffARevokedSkill() throws InterruptedException {
-        var failures = new ArrayList<String>();
-        for (var gate : Gate.values()) {
-            for (boolean measured : List.of(false, true)) {
-                if (!measured && (gate == Gate.START || gate == Gate.DISPATCH)) {
-                    continue; // Without preflight, preparation follows ModelStarted and directly precedes dispatch.
-                }
-                for (boolean stream : List.of(false, true)) {
-                    for (boolean discovery : List.of(false, true)) {
-                        if (!revokeAtLastRead(gate, measured, stream, discovery)) {
-                            failures.add(gate + " measured=" + measured + " stream=" + stream + " discovery=" + discovery);
-                        }
-                    }
-                }
-            }
-        }
-        assertEquals(List.of(), failures);
+    private static Stream<Arguments> skillRevocationCases() {
+        // START and DISPATCH are separate gates only when measured preflight is enabled.
+        return Stream.of(Gate.values()).flatMap(gate -> Stream.of(false, true)
+                .filter(measured -> measured || gate == Gate.PREPARE || gate == Gate.ESTIMATE)
+                .flatMap(measured -> Stream.of(false, true).flatMap(stream -> Stream.of(false, true)
+                        .map(discovery -> Arguments.of(gate, measured, stream, discovery)))));
     }
 
-    private static boolean revokeAtLastRead(Gate gate, boolean measured, boolean stream, boolean discovery)
+    @ParameterizedTest(name = "{0}, measured={1}, stream={2}, discovery={3}")
+    @MethodSource("skillRevocationCases")
+    void theLastModelReadCannotHandOffARevokedSkill(Gate gate, boolean measured, boolean stream, boolean discovery)
             throws InterruptedException {
         var reading = new CountDownLatch(1);
         var resume = new CountDownLatch(1);
@@ -221,10 +214,18 @@ class TokenBudgetGateTest {
                 resume.countDown();
             }
             var result = handle.await();
-            return result.failure().equals(Optional.of(RunFailure.MODEL_ERROR)) && result.steps().size() == 1
-                    && model.sends == 1 && model.prepares == (gate == Gate.PREPARE ? 1 : 2)
-                    && estimates.get() == (!measured ? 0 : gate == Gate.START || gate == Gate.DISPATCH ? 2 : 1)
-                    && starts.get() == (!measured ? 0 : gate == Gate.DISPATCH ? 2 : 1);
+            int expectedEstimates = measured ? switch (gate) {
+                case PREPARE, ESTIMATE -> 1;
+                case START, DISPATCH -> 2;
+            } : 0;
+            int expectedStarts = measured ? (gate == Gate.DISPATCH ? 2 : 1) : 0;
+            assertAll(
+                    () -> assertEquals(Optional.of(RunFailure.MODEL_ERROR), result.failure()),
+                    () -> assertEquals(1, result.steps().size(), "completed steps"),
+                    () -> assertEquals(1, model.sends, "model sends"),
+                    () -> assertEquals(gate == Gate.PREPARE ? 1 : 2, model.prepares, "model prepares"),
+                    () -> assertEquals(expectedEstimates, estimates.get(), "budget estimates"),
+                    () -> assertEquals(expectedStarts, starts.get(), "model start events"));
         }
     }
 

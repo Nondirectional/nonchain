@@ -4,12 +4,51 @@ import io.github.nondirectional.nonchain.model.RerankModel;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class RerankTransportTest {
+    @Test
+    void timesOutAndClosesWhileTheResponseBodyIsStillHeld() throws Exception {
+        try (var server = new LocalEndpoint(); var body = server.holdBody("{\"results\":[]}")) {
+            var score = new FutureTask<>(() -> {
+                try (var model = new OpenAICompatibleReranker(server.baseUrl(), null, "ranker", Duration.ofSeconds(2))) {
+                    return assertThrows(ProviderException.class, () -> model.score("q", List.of("a"), 1));
+                }
+            });
+            Thread.startVirtualThread(score);
+            assertTrue(body.started().await(5, TimeUnit.SECONDS));
+            var failure = score.get(5, TimeUnit.SECONDS);
+            assertEquals(ProviderException.Kind.TRANSPORT, failure.kind());
+            ProviderBoundaryTest.assertRedacted(failure);
+            assertEquals(1, server.requests().size());
+        }
+    }
+
+    @Test
+    void interruptionCancelsAndClosesWhileTheResponseBodyIsStillHeld() throws Exception {
+        try (var server = new LocalEndpoint(); var body = server.holdBody("{\"results\":[]}")) {
+            var score = new FutureTask<>(() -> {
+                try (var model = new OpenAICompatibleReranker(server.baseUrl(), null, "ranker")) {
+                    assertThrows(CancellationException.class, () -> model.score("q", List.of("a"), 1));
+                    // Capture and clear the flag so close() must complete without interrupt-driven shutdown.
+                    return Thread.interrupted();
+                }
+            });
+            var caller = Thread.startVirtualThread(score);
+            assertTrue(body.started().await(5, TimeUnit.SECONDS));
+            caller.interrupt();
+            assertTrue(score.get(5, TimeUnit.SECONDS));
+            assertEquals(1, server.requests().size());
+        }
+    }
+
     @Test
     void rejectsInvalidEndpointNameAndCredentialsWithoutDisclosure() {
         for (var invalid : Arrays.asList(null, "", " ", "file:///tmp", "http://user:secret-key@example.org/",

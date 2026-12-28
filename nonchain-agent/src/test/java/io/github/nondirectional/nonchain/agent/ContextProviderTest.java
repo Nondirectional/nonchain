@@ -545,10 +545,38 @@ class ContextProviderTest {
     }
 
     @Test
+    void oversizedReferenceKeepsItsPositionAndTheEncodingLimitIsInclusive() throws IOException {
+        String boundary = "x".repeat(StoredJson.MAX_STRING_LENGTH);
+        String oversized = "private-oversized" + boundary;
+        var model = ScriptedChatModel.of(ModelResponse.text("done"));
+        var traces = new InMemoryTraceStore(1);
+        try (var app = AgentRuntime.builder().contextProvider(ignored ->
+                        ContextSnapshot.of("platform", List.of(boundary, oversized, "private-last")))
+                .telemetry(Telemetry.metadata(traces)).build()) {
+            var result = app.run(spec(model), input().build());
+            assertEquals(RunStatus.COMPLETED, result.status());
+            var request = model.calls().getFirst().request();
+            assertTrue(request.privateContext());
+            String label = "[Host reference data]\n";
+            var message = request.messages().stream().filter(m -> m.text().startsWith(label)).findFirst().orElseThrow();
+            assertEquals(Message.Role.USER, message.role());
+            var data = assertInstanceOf(List.class, StoredJson.read(message.text().substring(label.length())));
+            assertEquals(3, data.size());
+            assertTrue(boundary.equals(data.getFirst()), "A value exactly at the JSON limit must pass unchanged");
+            assertEquals(List.of("[content omitted: exceeds size limit]", "private-last"), data.subList(1, 3));
+            var trace = traces.find(HOME, result.runId()).orElseThrow();
+            assertFalse(TraceCodec.encode(trace).contains("private-"));
+        }
+        assertThrows(IllegalArgumentException.class, () -> StoredJson.write(oversized));
+    }
+
+    @Test
     void checkedAdapterExceptionsAlsoStayInsideThePrivateBoundary() {
+        record FailedRequest(String stage, String reference) {}
         for (var stage : List.of("prepare", "generate", "stream")) {
             for (boolean async : List.of(false, true)) {
                 var attempts = new AtomicInteger();
+                var failed = new AtomicReference<FailedRequest>();
                 var model = new ChatModel() {
                     @Override
                     public ModelConfig config() {
@@ -557,24 +585,25 @@ class ContextProviderTest {
 
                     @Override
                     public ModelRequest prepare(ModelRequest request) {
-                        return stage.equals("prepare") ? fail(request) : request;
+                        return stage.equals("prepare") ? fail("prepare", request) : request;
                     }
 
                     @Override
                     public ModelResponse generate(ModelRequest request) {
-                        return fail(request);
+                        return fail("generate", request);
                     }
 
                     @Override
                     public ModelResponse stream(ModelRequest request, Consumer<ModelDelta> output) {
-                        return fail(request);
+                        return fail("stream", request);
                     }
 
-                    private <T> T fail(ModelRequest request) {
+                    private <T> T fail(String actualStage, ModelRequest request) {
                         attempts.incrementAndGet();
                         var content = request.messages().stream().map(Message::text)
-                                .filter(text -> text.contains("private-reference")).findFirst().orElseThrow();
-                        return raise(new IOException(content));
+                                .filter(text -> text.contains("private-reference")).findFirst().orElse(null);
+                        failed.set(new FailedRequest(actualStage, content));
+                        return raise(new IOException(content == null ? "missing reference" : content));
                     }
                 };
                 var traces = new InMemoryTraceStore(1);
@@ -591,6 +620,8 @@ class ContextProviderTest {
                     var result = assertDoesNotThrow(() -> async ? app.start(spec(model), request.build(), e -> {}).await()
                             : app.run(spec(model), request.build()));
                     assertEquals(1, attempts.get());
+                    assertEquals(new FailedRequest(stage, "[Host reference data]\n[\"private-reference\"]"),
+                            failed.get(), stage + "/" + async);
                     assertEquals(Optional.of(RunFailure.MODEL_ERROR), result.failure());
                     assertEquals(List.of(new RunEvent.Started(result.runId()), new RunEvent.StepStarted(result.runId(), 1),
                             new RunEvent.ModelStarted(result.runId(), 1), new RunEvent.ModelFailed(result.runId(), 1, false),

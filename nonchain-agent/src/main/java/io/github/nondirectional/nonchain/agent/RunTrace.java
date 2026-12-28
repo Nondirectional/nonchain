@@ -41,7 +41,7 @@ public record RunTrace(RunId runId, RunStatus status, int completedSteps, Option
                 case MODEL -> parent == root && steps.add(span.step());
                 case COMPACTION -> parent == root && !steps.contains(span.step()) && compactions.add(span.step());
                 case TOOL -> parent != null && parent.kind() == TraceSpan.Kind.MODEL && parent.step() == span.step()
-                        && actions.add(((long) span.step() << 32) | span.position());
+                        && actions.add(ToolAction.index(span.step(), span.position()));
             };
             if (!valid || byId.put(span.id(), span) != null) {
                 throw new IllegalArgumentException("Invalid trace parent or duplicate operation");

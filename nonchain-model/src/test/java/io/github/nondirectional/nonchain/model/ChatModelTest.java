@@ -106,6 +106,32 @@ class ChatModelTest {
     }
 
     @Test
+    void resolvesCapabilitiesAgainWhenNormalizationIntroducesAnImage() {
+        var request = ModelRequest.user("text-only input");
+        var image = Message.user(ImagePart.of("image/png", new byte[]{1, 2}));
+        var unsupported = new Probe(STREAMING) {
+            @Override
+            protected List<Message> normalizeMessages(List<Message> input) {
+                return List.of(image);
+            }
+        };
+        assertEquals(IMAGES, assertThrows(UnsupportedCapabilityException.class,
+                () -> unsupported.generate(request)).feature());
+        assertEquals(IMAGES, assertThrows(UnsupportedCapabilityException.class,
+                () -> unsupported.stream(request, delta -> fail("unexpected delta"))).feature());
+        assertEquals(0, unsupported.dispatches);
+
+        var supported = new Probe(IMAGES) {
+            @Override
+            protected List<Message> normalizeMessages(List<Message> input) {
+                return List.of(image);
+            }
+        };
+        assertEquals(List.of(image), supported.prepare(request).messages());
+        assertEquals(List.of(Message.user("text-only input")), request.messages());
+    }
+
+    @Test
     void rejectsExcessOutputAndMismatchedToolResultsBeforeDispatch() {
         var probe = new Probe(TOOLS, STREAMING);
         var plain = ModelRequest.user("hi");

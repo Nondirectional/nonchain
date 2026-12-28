@@ -2,6 +2,7 @@ package io.github.nondirectional.nonchain.model;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -20,6 +21,27 @@ class StructuredOutputTest {
     private record Directory(List<Person> members, Kind kind, boolean active, int[] codes) {}
     private static final StructuredOutput<Person> PERSON = StructuredOutput.of(Person.class);
     private static final String VALID = "{\"name\":\"张三\",\"age\":28}";
+
+    @Test
+    void rejectsShapesDeeperThanTheInspectorLimit() {
+        var limit = Array.newInstance(String.class, new int[48]).getClass();
+        var excess = limit.arrayType();
+        assertDoesNotThrow(() -> OutputShape.describe(limit));
+        assertEquals("Structured output type is too complex", assertThrows(IllegalArgumentException.class,
+                () -> OutputShape.describe(excess)).getMessage());
+    }
+
+    @Test
+    void rejectsShallowAcyclicShapesWithTooManyExpandedNodes() {
+        record Row(int a, int b, int c, int d, int e, int f, int g, int h) {}
+        record Table(Row a, Row b, Row c, Row d, Row e, Row f, Row g, Row h) {}
+        record Section(Table a, Table b, Table c, Table d, Table e, Table f, Table g, Table h) {}
+        record Page(Section a, Section b, Section c, Section d, Section e, Section f, Section g) {}
+        record Book(Section a, Section b, Section c, Section d, Section e, Section f, Section g, Section h) {}
+        assertDoesNotThrow(() -> OutputShape.describe(Page.class));
+        assertEquals("Structured output type is too complex", assertThrows(IllegalArgumentException.class,
+                () -> OutputShape.describe(Book.class)).getMessage());
+    }
 
     @Test
     void mapsDeclaredNamesInAnyOrderAndUnescapesStrings() {

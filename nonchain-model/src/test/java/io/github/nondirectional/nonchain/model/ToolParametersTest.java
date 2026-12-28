@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -117,16 +118,19 @@ class ToolParametersTest {
     void concurrentParsesNeverShareArraysOrNestedCollections() throws Exception {
         record Numbers(List<Integer>[] rows, int[] values) {}
         var input = ToolParameters.of(Numbers.class);
-        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+        var pool = Executors.newVirtualThreadPerTaskExecutor();
+        try {
             List<Future<Numbers>> tasks = IntStream.range(0, 100).mapToObj(i -> pool.submit(
                     () -> input.parse("{\"rows\":[[" + i + "]],\"values\":[1,2]}"))).toList();
             for (int i = 0; i < tasks.size(); i++) {
-                var parsed = tasks.get(i).get();
+                var parsed = tasks.get(i).get(10, TimeUnit.SECONDS);
                 assertEquals(List.of(i), parsed.rows()[0]);
                 assertThrows(UnsupportedOperationException.class, parsed.rows()[0]::clear);
                 assertArrayEquals(new int[]{1, 2}, parsed.values());
                 parsed.values()[0] = -1;
             }
+        } finally {
+            pool.shutdownNow();
         }
     }
 

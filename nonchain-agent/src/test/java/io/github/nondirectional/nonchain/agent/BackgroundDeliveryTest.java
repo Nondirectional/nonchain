@@ -6,6 +6,7 @@ import io.github.nondirectional.nonchain.testkit.ScriptedChatModel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -21,6 +22,38 @@ import static org.junit.jupiter.api.Assertions.*;
 @Timeout(15)
 class BackgroundDeliveryTest {
     private static final ToolResult MISSING = new ToolResult.Denied(ToolResult.DenialCode.TOOL_TARGET_NOT_FOUND);
+
+    @Test
+    void oversizedImplicitDeliveryKeepsItsIdentityAndAllowsOtherResultsThrough() throws IOException {
+        var first = ScriptedChatModel.of(ModelResponse.text("private-" + "x".repeat(StoredJson.MAX_STRING_LENGTH)));
+        var second = ScriptedChatModel.of(ModelResponse.text("second-answer"));
+        var model = ScriptedChatModel.of(ModelResponse.tools(List.of(
+                task("a", "writer", "first", true), task("b", "other", "second", true))),
+                ModelResponse.text("hold"), ModelResponse.text("done"));
+        var spec = parent(model).delegates(child(first).build(), target("other", second).build()).build();
+        var store = new InMemorySessionStore();
+        try (var app = AgentRuntime.builder().authorization(a -> true).sessionStore(store).build()) {
+            var input = request().build();
+            var result = app.run(spec, input);
+            assertEquals(RunStatus.COMPLETED, result.status());
+            assertEquals("done", result.output());
+            var prefix = "[Delegated result]\n";
+            var delivered = model.calls().getLast().request().messages().stream()
+                    .filter(m -> m.text().startsWith(prefix)).toList();
+            assertEquals(2, delivered.size());
+            assertEquals(List.of(Message.Role.USER, Message.Role.USER), delivered.stream().map(Message::role).toList());
+            assertEquals(List.of(result.children().getFirst().link().runId().toString(), "COMPLETED",
+                            "[content omitted: exceeds size limit]"),
+                    StoredJson.read(delivered.getFirst().text().substring(prefix.length())));
+            assertEquals(List.of(result.children().getLast().link().runId().toString(), "COMPLETED", "second-answer"),
+                    StoredJson.read(delivered.getLast().text().substring(prefix.length())));
+            assertTrue(store.load(SessionKey.of(spec, input)).transcript().entries().stream()
+                    .noneMatch(m -> m.text().startsWith(prefix)));
+        }
+        first.assertExhausted();
+        second.assertExhausted();
+        model.assertExhausted();
+    }
 
     @Test
     void concurrentReadersAndALaterPollShareOneDelivery() {

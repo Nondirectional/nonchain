@@ -34,7 +34,7 @@ public record ToolEffect(RunId runId, int step, int position, String toolName, S
     }
 
     long index() {
-        return ((long) step << 32) | position;
+        return ToolAction.index(step, position);
     }
 
     ToolEffect withStatus(Status value) {

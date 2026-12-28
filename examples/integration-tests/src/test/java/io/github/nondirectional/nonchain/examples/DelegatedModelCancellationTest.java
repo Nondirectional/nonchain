@@ -3,8 +3,9 @@ package io.github.nondirectional.nonchain.examples;
 import io.github.nondirectional.nonchain.agent.*;
 import io.github.nondirectional.nonchain.model.*;
 import io.github.nondirectional.nonchain.openai.OpenAICompatibleModel;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.util.List;
@@ -25,14 +26,9 @@ class DelegatedModelCancellationTest {
 
     private record Empty() {}
 
-    @Test
-    void parentLimitStopsASecondPreparedChildInsideBothTransportsBeforeTheSdkSend() throws Exception {
-        for (boolean stream : List.of(false, true)) {
-            exercise(stream);
-        }
-    }
-
-    private static void exercise(boolean stream) throws Exception {
+    @ParameterizedTest(name = "stream={0}")
+    @ValueSource(booleans = {false, true})
+    void parentLimitStopsASecondPreparedChildInsideBothTransportsBeforeTheSdkSend(boolean stream) throws Exception {
         var parentCalls = new AtomicInteger();
         var parent = new AbstractChatModel(new ModelConfig("office", LIMITS)) {
             @Override protected ModelResponse doGenerate(ModelRequest input) {
@@ -81,7 +77,8 @@ class DelegatedModelCancellationTest {
                     .input("parent input").cancellation(() -> {
                         // Stop only at the real transport's post-encoding cancellation check. No provider observer
                         // or production test hook can be enabled for a private request.
-                        if (childWorker.get() == Thread.currentThread() && atSend.getCount() > 0 && inTransport()) {
+                        if (childWorker.get() == Thread.currentThread() && atSend.getCount() > 0
+                                && checkedByTransport()) {
                             atSend.countDown();
                             await(release);
                         }
@@ -101,7 +98,7 @@ class DelegatedModelCancellationTest {
                 }
                 assertTrue(request.cancellation().isCancelled());
                 assertFalse(handle.status().terminal());
-                assertEquals(1, server.requests().size());
+                assertEquals(1, server.requests().size(), "The check must precede the second wire request");
             } finally {
                 release.countDown();
             }
@@ -125,10 +122,12 @@ class DelegatedModelCancellationTest {
         }
     }
 
-    private static boolean inTransport() {
-        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
-                frame.getClassName().equals(OpenAICompatibleModel.class.getName())
-                        && (frame.getMethodName().equals("doGenerate") || frame.getMethodName().equals("doStream"))));
+    private static boolean checkedByTransport() {
+        // The adapter directly checks ModelRequest after encoding. Preparation checks from the base class come first.
+        return StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE).walk(frames -> frames
+                .dropWhile(frame -> frame.getDeclaringClass() != ModelRequest.class)
+                .skip(1).findFirst().map(frame -> frame.getDeclaringClass() == OpenAICompatibleModel.class)
+                .orElse(false));
     }
 
     private static void await(CountDownLatch latch) {

@@ -14,11 +14,19 @@ public record ToolAction(String callId, ToolResult result) {
     }
 
     Message asMessage() {
-        return Message.toolResult(callId, switch (result) {
+        return Message.toolResult(callId, modelText(result));
+    }
+
+    static String modelText(ToolResult result) {
+        return switch (result) {
             case ToolResult.Executed executed -> executed.content();
             case ToolResult.Denied denied -> denied.code().name();
             case ToolResult.Cancelled ignored -> "TOOL_CANCELLED";
-        });
+        };
+    }
+
+    static long index(int step, int position) {
+        return ((long) step << 32) | position;
     }
 
     @Override

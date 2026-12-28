@@ -2,14 +2,17 @@ package io.github.nondirectional.nonchain.agent;
 
 import io.github.nondirectional.nonchain.model.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static io.github.nondirectional.nonchain.model.ModelCapabilities.Feature.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -78,24 +81,16 @@ class SummaryHandoffTest {
                 .contextCompactor(ContextCompactor.incremental(summary).keepRecentTurns(0));
     }
 
-    @Test
-    void aBlockedPrimaryReadCannotPassAnObsoleteWindowOrPrivateGrantToTheSummaryModel() throws InterruptedException {
-        var failures = new ArrayList<String>();
-        for (var phase : Phase.values()) {
-            for (boolean stream : List.of(true, false)) {
-                for (boolean config : List.of(true, false)) {
-                    for (boolean privacy : List.of(true, false)) {
-                        if (!narrow(phase, stream, config, privacy)) {
-                            failures.add(phase + " stream=" + stream + " config=" + config + " privacy=" + privacy);
-                        }
-                    }
-                }
-            }
-        }
-        assertEquals(List.of(), failures);
+    private static Stream<Arguments> summaryNarrowingCases() {
+        return Stream.of(Phase.values()).flatMap(phase -> Stream.of(true, false).flatMap(stream ->
+                Stream.of(true, false).flatMap(config -> Stream.of(true, false)
+                        .map(privacy -> Arguments.of(phase, stream, config, privacy)))));
     }
 
-    private static boolean narrow(Phase phase, boolean stream, boolean config, boolean privacy)
+    @ParameterizedTest(name = "{0}, stream={1}, config={2}, revoke private support={3}")
+    @MethodSource("summaryNarrowingCases")
+    void aBlockedPrimaryReadCannotPassAnObsoleteWindowOrPrivateGrantToTheSummaryModel(
+            Phase phase, boolean stream, boolean config, boolean privacy)
             throws InterruptedException {
         var primary = new Model();
         var summary = new Model();
@@ -141,9 +136,13 @@ class SummaryHandoffTest {
                 resume.countDown();
             }
             var result = handle.await();
-            return result.status() == RunStatus.BUDGET_EXCEEDED && terminal.get() == 1 && primary.sends == 0
-                    && summary.sends == 0 && summary.prepares == (phase == Phase.PREPARE ? 0 : 1)
-                    && summary.estimates == (phase == Phase.GENERATE ? 1 : 0);
+            assertAll(
+                    () -> assertEquals(RunStatus.BUDGET_EXCEEDED, result.status()),
+                    () -> assertEquals(1, terminal.get(), "terminal events"),
+                    () -> assertEquals(0, primary.sends, "primary sends"),
+                    () -> assertEquals(0, summary.sends, "summary sends"),
+                    () -> assertEquals(phase == Phase.PREPARE ? 0 : 1, summary.prepares, "summary prepares"),
+                    () -> assertEquals(phase == Phase.GENERATE ? 1 : 0, summary.estimates, "summary estimates"));
         }
     }
 

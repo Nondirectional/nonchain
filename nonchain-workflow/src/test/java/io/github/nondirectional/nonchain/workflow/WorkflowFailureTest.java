@@ -1,5 +1,6 @@
 package io.github.nondirectional.nonchain.workflow;
 
+import io.github.nondirectional.nonchain.core.RunId;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -13,6 +14,30 @@ import static io.github.nondirectional.nonchain.workflow.WorkflowFailure.Code.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkflowFailureTest {
+    @Test
+    void aFailureMustNameItsNodeAndHaveAPositiveStepLimit() {
+        var id = RunId.create();
+        assertThrows(IllegalArgumentException.class, () -> new WorkflowFailure(id, "  ", NODE_FAILED, 1));
+        assertThrows(IllegalArgumentException.class, () -> new WorkflowFailure(id, "a", NODE_FAILED, 0));
+    }
+
+    @Test
+    void aResultRejectsForeignFailuresAndInconsistentHistory() {
+        var id = RunId.create();
+        var foreign = Optional.of(new WorkflowFailure(RunId.create(), "a", NODE_FAILED, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WorkflowResult<>(id, 1, List.of(0), List.of(), foreign));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WorkflowResult<>(id, 1, List.of(0), List.of("a"), Optional.empty()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WorkflowResult<>(id, 1, List.of(0, 1), List.of(), Optional.empty()));
+
+        var snapshot = Optional.of(new WorkflowFailure(id, "a", SNAPSHOT_FAILED, 1));
+        assertEquals(List.of(0), new WorkflowResult<>(id, 1, List.of(0), List.of("a"), snapshot).history());
+        assertThrows(IllegalArgumentException.class,
+                () -> new WorkflowResult<>(id, 1, List.of(0, 1), List.of("a"), snapshot));
+    }
+
     @Test
     void shouldEmitErrorEventsOnNodeFailure() {
         var events = new ArrayList<WorkflowEvent<Integer>>();

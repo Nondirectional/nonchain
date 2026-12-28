@@ -29,7 +29,7 @@ final class ChildRuns {
         if (stopped != null) {
             return stopped;
         }
-        if (records.putIfAbsent(index(step, position), task) != null) {
+        if (records.putIfAbsent(ToolAction.index(step, position), task) != null) {
             return new ToolResult.Failed();
         }
         task.progress(null);
@@ -57,12 +57,8 @@ final class ChildRuns {
         return queue.newDeadline();
     }
 
-    static long index(int step, int position) {
-        return ((long) step << 32) | position;
-    }
-
     boolean isReceipt(int step, int position, String content) {
-        var task = records.get(index(step, position));
+        var task = records.get(ToolAction.index(step, position));
         return task != null && task.link.background() && task.link.runId().toString().equals(content);
     }
 
@@ -72,7 +68,7 @@ final class ChildRuns {
 
     ToolResult checkHistoryBefore(int step, Run worker) {
         // Only preceding groups have been appended to the parent's history snapshot.
-        for (var source : records.headMap(index(step, 1)).values()) {
+        for (var source : records.headMap(ToolAction.index(step, 1)).values()) {
             var stopped = source.checkHistorySource(step, worker);
             if (stopped != null) {
                 return stopped;
