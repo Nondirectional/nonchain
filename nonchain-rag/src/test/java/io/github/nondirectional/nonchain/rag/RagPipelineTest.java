@@ -7,11 +7,14 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class RagPipelineTest {
+    private record RankingInput(String query, List<String> texts, int limit) {}
+
     private final KnowledgeScope scope = new KnowledgeScope("tenant", "manual");
     private final InMemoryKnowledgeStore.Database database = new InMemoryKnowledgeStore.Database();
     private final AtomicInteger embedded = new AtomicInteger();
@@ -29,21 +32,22 @@ class RagPipelineTest {
     void usesTheRerankedWindowAndCitesOnlyTheSourcesActuallySupplied() {
         var refs = index.upsert("guide", "1", List.of("policy a", "policy b", "policy c", "policy d", "policy e"));
         var calls = new AtomicInteger();
+        var scored = new AtomicReference<RankingInput>();
         var reranker = Reranker.of((query, texts, limit) -> {
             calls.incrementAndGet();
-            assertEquals("policy", query);
-            assertEquals(4, limit);
-            assertEquals(List.of("policy a", "policy b", "policy c", "policy d"), texts);
+            scored.set(new RankingInput(query, texts, limit));
             return List.of(new RerankModel.Score(3, 1), new RerankModel.Score(0, .9),
                     new RerankModel.Score(1, .8), new RerankModel.Score(2, .7));
         });
         var pipeline = RagPipeline.builder().retriever(index.retriever()).candidateCount(4)
                 .vectorWindow(6).keywordWindow(5).reranker(reranker).topK(3).build();
         var result = pipeline.answer(model, "  policy ");
+        assertEquals(1, calls.get());
+        assertEquals(new RankingInput("policy", List.of("policy a", "policy b", "policy c", "policy d"), 4),
+                scored.get());
         assertEquals(RagAnswer.Status.ANSWERED, result.status());
         assertEquals("在前台登记", result.text());
         assertEquals(List.of(refs.get(3), refs.get(0), refs.get(1)), result.sources());
-        assertEquals(1, calls.get());
         assertEquals(6, embedded.get());
         assertEquals(1, model.requests.size());
         var messages = model.requests.getFirst().messages();
@@ -57,14 +61,18 @@ class RagPipelineTest {
     @Test
     void defaultWindowsExpandToFitLargeCandidateCountsAndTheBuiltPipelineIsStable() {
         index.upsert("guide", "1", IntStream.range(0, 64).mapToObj(i -> "p" + i).toList());
+        var scoredLimit = new AtomicInteger();
         var draft = RagPipeline.builder().retriever(index.retriever()).candidateCount(60)
                 .reranker(Reranker.of((q, texts, n) -> {
-                    assertEquals(60, n);
-                    return IntStream.range(0, n).mapToObj(i -> new RerankModel.Score(i, n - i)).toList();
+                    scoredLimit.set(n);
+                    return IntStream.range(0, texts.size()).mapToObj(i -> new RerankModel.Score(i, texts.size() - i))
+                            .toList();
                 })).topK(5);
         var pipeline = draft.build();
         draft.candidateCount(2).topK(1);
-        assertEquals(5, pipeline.answer(model, "p").sources().size());
+        var result = pipeline.answer(model, "p");
+        assertEquals(60, scoredLimit.get());
+        assertEquals(5, result.sources().size());
     }
 
     @Test

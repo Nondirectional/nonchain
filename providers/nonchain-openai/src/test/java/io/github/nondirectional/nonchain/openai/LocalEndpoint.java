@@ -12,11 +12,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Real loopback transport with a finite queue. Never use production keys in these tests. */
 final class LocalEndpoint implements AutoCloseable {
     record Request(String path, String authorization, JsonNode body) {}
-    private record Reply(int status, String contentType, String body, Map<String, String> headers) {}
+    private record Reply(int status, String contentType, String body, Map<String, String> headers, HeldBody held) {
+        Reply(int status, String contentType, String body, Map<String, String> headers) {
+            this(status, contentType, body, headers, null);
+        }
+    }
+
+    record HeldBody(CountDownLatch started, CountDownLatch release) implements AutoCloseable {
+        @Override
+        public void close() {
+            release.countDown();
+        }
+    }
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpServer server;
@@ -53,6 +66,12 @@ final class LocalEndpoint implements AutoCloseable {
         replies.add(new Reply(200, "text/event-stream", body.append("data: [DONE]\n\n").toString(), Map.of()));
     }
 
+    HeldBody holdBody(String body) {
+        var held = new HeldBody(new CountDownLatch(1), new CountDownLatch(1));
+        replies.add(new Reply(200, "application/json", body, Map.of(), held));
+        return held;
+    }
+
     List<Request> requests() {
         return List.copyOf(requests);
     }
@@ -70,7 +89,21 @@ final class LocalEndpoint implements AutoCloseable {
             exchange.getResponseHeaders().set("Content-Type", reply.contentType() + "; charset=utf-8");
             reply.headers().forEach(exchange.getResponseHeaders()::set);
             exchange.sendResponseHeaders(reply.status(), payload.length);
-            exchange.getResponseBody().write(payload);
+            var output = exchange.getResponseBody();
+            if (reply.held() == null) {
+                output.write(payload);
+                return;
+            }
+            output.write(payload[0]);
+            output.flush();
+            reply.held().started().countDown();
+            try {
+                if (reply.held().release().await(10, TimeUnit.SECONDS)) {
+                    output.write(payload, 1, payload.length - 1);
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

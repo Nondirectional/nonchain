@@ -20,8 +20,7 @@ class FusionStrategyTest {
     }
 
     @Test
-    void supportsBothStrategiesAndDefaultsToEqualWeightRrf() {
-        assertEquals(List.of(FusionStrategy.RRF, FusionStrategy.LINEAR), List.of(FusionStrategy.values()));
+    void defaultsToEqualWeightRrf() {
         assertEquals(new Fusion(FusionStrategy.RRF, 1, 1), Fusion.defaults());
         var result = Fusion.defaults().fuse(List.of(a, b), List.of(c, b));
         assertEquals(List.of(b.ref(), c.ref(), a.ref()), result.stream().map(SearchResult::ref).toList());

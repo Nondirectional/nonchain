@@ -44,13 +44,19 @@ final class ContextAssembler {
             }
         }
         if (!references.isEmpty()) {
-            prefix.add(Message.user(LABEL + "\n" + StoredJson.write(references)));
+            var bounded = references.stream().map(ContextAssembler::boundedText).toList();
+            prefix.add(Message.user(LABEL + "\n" + StoredJson.write(bounded)));
         }
         if (selection.summary() != null) {
             prefix.add(selection.summary().message());
         }
         prefix.addAll(run.skills.inheritedInstructions());
         return new ModelContext(prefix, selection.history(run.history()), current);
+    }
+
+    /** Keep the original position without copying any part of an oversized value into the prompt. */
+    static String boundedText(String value) {
+        return value.length() <= StoredJson.MAX_STRING_LENGTH ? value : "[content omitted: exceeds size limit]";
     }
 
     private static String join(String first, String last) {

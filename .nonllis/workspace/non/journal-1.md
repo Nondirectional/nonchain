@@ -801,3 +801,24 @@
 - 记录　统一 Docker 本机套接字、随机回环端口和按本次容器 ID 清理的行为。首评发现模块指南未跟进 CI 组合构建，已对照 YAML 复现并修正，补充发行和存储验证规范后，按最终 48 文件清单重新全量复验。
 - 记录　dispatch: worker=0 reviewer=2 (~5m)，由主会话调研、实现、验证与收尾。
 - 待办　从归档 Git 树在独立目录重建制品，与已验收的 ZIP、摘要和运行结果比对一致后放入本机 build/releases 并标记本地 v1.0.0。不对外发布。
+
+
+## Session 46: 修复 2026-12-28 每日审计确认的 17 项问题
+<!-- nonllis:session 46 -->
+
+- **Date**: 2026-12-28 · **Task**: 12-28-daily-audit-remediation · **Branch**: `main`
+- 摘要　修复每日审计确认的 5 项代码问题和 12 项测试问题，完成全量验证、独立评审及复审。
+- 提交　`388834e9bbece03b1f43c40fc2c50d3c3ec39222` fix: 修复 12-28 审计确认的 17 项问题
+- 验证　mvn -B -ntp -Pcoverage clean verify 通过，1,069 项测试零失败、错误及跳过
+- 验证　mvn -B -ntp -f nonchain-parent/pom.xml clean verify 通过，1,069 项测试零失败、错误及跳过
+- 验证　python3 scripts/verify-modules.py 通过，校验 11 个 JAR、389 个类
+- 验证　python3 scripts/test_verify_modules.py 通过，10 项
+- 验证　git diff --check 通过
+- 验证　python3 /tmp/nonchain-audit-mutations.vjgZGR/run-audit-mutations.py 通过，识别 7 项注入回归
+- 验证　python3 /tmp/nonchain-audit-mutations.vjgZGR/run-boundary-mutations.py 通过，识别 5 项注入回归
+- 复核　independent review (Codex /root/audit_review 与 /root/audit_final_review): 独立终审核对 PRD 全部 17 项、最终源码与测试差异、三处新增规范、全量构建与变异证据，验收通过。
+- 记录　重排沿用 3 分钟预算，完整响应超时与线程中断均取消请求。
+- 记录　超限的宿主参考和隐式委派值以固定说明整项替换，保留位置及委派元数据。
+- 记录　委派取消用例用适配器类型定位检查入口。隔离对照证实单用准备计数可导致假通过。
+- 记录　派发两次独立只读评审。首轮通过，补充规范后复验及终审通过。
+- 记录　外部集成验证范围为 Reactor 本地夹具。

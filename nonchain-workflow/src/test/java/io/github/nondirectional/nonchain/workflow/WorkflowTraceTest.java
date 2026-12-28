@@ -1,5 +1,6 @@
 package io.github.nondirectional.nonchain.workflow;
 
+import io.github.nondirectional.nonchain.core.RunId;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -17,6 +18,24 @@ import static io.github.nondirectional.nonchain.workflow.WorkflowTrace.Recording
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkflowTraceTest {
+    @Test
+    void contextRequiresPositiveStepsAndTraceRequiresLocalSpansInOrder() {
+        var root = RunId.create();
+        assertThrows(IllegalArgumentException.class, () -> new WorkflowTrace.Context(root, 0));
+        var first = new WorkflowTrace.Node<Integer>(new WorkflowTrace.Context(root, 1), "a", Optional.empty(),
+                Optional.empty(), Optional.empty());
+        var second = new WorkflowTrace.Node<Integer>(new WorkflowTrace.Context(root, 2), "b", Optional.empty(),
+                Optional.empty(), Optional.empty());
+        var foreign = new WorkflowTrace.Node<Integer>(new WorkflowTrace.Context(RunId.create(), 1), "a",
+                Optional.empty(), Optional.empty(), Optional.empty());
+        assertThrows(IllegalArgumentException.class,
+                () -> new WorkflowTrace<>(root, Optional.empty(), "flow", "a", List.of(foreign), Optional.empty()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WorkflowTrace<>(root, Optional.empty(), "flow", "a", List.of(second, first), Optional.empty()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WorkflowTrace<>(root, Optional.empty(), "flow", "a", List.of(first, first), Optional.empty()));
+    }
+
     @Test
     void graphRunProducesRootAndNodeSpans() {
         var traces = new ArrayList<WorkflowTrace<Integer>>();

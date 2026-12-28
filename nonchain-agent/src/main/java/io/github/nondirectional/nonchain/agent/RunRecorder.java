@@ -79,10 +79,10 @@ final class RunRecorder {
             var links = new HashMap<Long, ChildLink>();
             for (var child : result.children()) {
                 var link = child.link();
-                links.put(ChildRuns.index(link.step(), link.position()), link);
+                links.put(ToolAction.index(link.step(), link.position()), link);
             }
             closed.stream().sorted(Comparator.comparingLong(span -> span.id))
-                    .map(span -> span.snapshot(links.get(ChildRuns.index(span.step, span.position))))
+                    .map(span -> span.snapshot(links.get(ToolAction.index(span.step, span.position))))
                     .forEach(spans::add);
             store.save(owner, new RunTrace(id, result.status(), result.steps().size(), result.contextWindow(),
                     result.usage(), result.failure(), spans));

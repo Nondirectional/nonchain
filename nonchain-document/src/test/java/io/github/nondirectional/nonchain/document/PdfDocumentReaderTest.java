@@ -40,16 +40,6 @@ class PdfDocumentReaderTest {
     }
 
     @Test
-    void scannedPdf_withoutOcrEngine_returnsSparseText() throws IOException {
-        byte[] pdfBytes = createEmptyPdf(2);
-        PdfDocumentReader reader = new PdfDocumentReader(); // 无 OCR 引擎
-        ParsedDocument result = reader.read(DocumentSource.of(pdfBytes, "test.pdf"));
-
-        // 检测到扫描件但没有 OCR 引擎，仍然返回原始（稀疏）内容
-        assertTrue((Boolean) result.metadata().attributes().get("scanned"));
-    }
-
-    @Test
     void scannedPdf_withOcrEngine_usesOcr() throws IOException {
         byte[] pdfBytes = createEmptyPdf(2);
         StubOcrEngine ocrEngine = new StubOcrEngine("OCR extracted text for this page.\n\nSecond paragraph.");

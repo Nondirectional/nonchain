@@ -1,0 +1,12 @@
+{
+  "name": "12-28-daily-audit-remediation",
+  "title": "修复 2026-12-28 每日审计确认的 17 项问题",
+  "status": "completed",
+  "created_at": "2026-12-28",
+  "completed_at": "2026-12-28",
+  "branch": "main",
+  "parent": null,
+  "notes": "",
+  "tier": "large",
+  "tier_base": "large"
+}

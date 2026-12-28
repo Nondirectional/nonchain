@@ -33,13 +33,22 @@ final class OcrProcess {
             Files.write(file, Images.png(image));
             var process = new ProcessBuilder(command.apply(file.toAbsolutePath()))
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            try {
-                return read(process, timeout.toNanos());
-            } finally {
-                stop(process);
-            }
+            return readAndStop(process, timeout);
         } finally {
             Files.deleteIfExists(file);
+        }
+    }
+
+    static String readAndStop(Process process, Duration timeout) throws IOException {
+        try (var cleanup = new Cleanup(process)) {
+            return read(process, timeout.toNanos());
+        }
+    }
+
+    private record Cleanup(Process process) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            stop(process);
         }
     }
 

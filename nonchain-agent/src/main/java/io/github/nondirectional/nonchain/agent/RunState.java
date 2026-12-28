@@ -88,11 +88,7 @@ final class RunState {
             case ToolResult.Denied ignored -> "DENIED";
             case ToolResult.Cancelled ignored -> "CANCELLED";
         };
-        String value = switch (result) {
-            case ToolResult.Executed executed -> executed.content();
-            case ToolResult.Denied denied -> denied.code().name();
-            case ToolResult.Cancelled ignored -> "TOOL_CANCELLED";
-        };
+        String value = ContextAssembler.boundedText(ToolAction.modelText(result));
         messages.add(Message.user("[Delegated result]\n"
                 + StoredJson.write(List.of(link.runId().toString(), outcome, value))));
         joined = true;

@@ -52,6 +52,7 @@ for (var entry : source.entrySet()) {
 - 只跳过私密请求的观察器仍会漏掉 SDK 自带的内容日志。用[独立进程](../../providers/nonchain-openai/src/test/java/io/github/nondirectional/nonchain/openai/SdkLoggingTest.java)设置 `OPENAI_LOG=debug`，核对请求、响应和异常正文中的标记均未输出。
 - 工具参数和结构化输出共用同一套 Schema 转换。SDK 对整个 Map 的默认转换会丢掉嵌套空值，使 `{"const":null}` 变成没有约束的 `{}`。递归构造 SDK 对象和数组，将显式空值编码成 `JsonNull`，在实际请求中检查节点存在且值为空。
 - [流式工具测试](../../providers/nonchain-openai/src/test/java/io/github/nondirectional/nonchain/openai/StreamingToolCallsTest.java)同时断言交付顺序和合并结果。后续分片可以省略 ID 或名称，但所有分片都缺少参数时不能补成空串。协议不完整时不发送完成标记。
+- 兼容重排的 3 分钟请求预算覆盖完整正文。JDK 21 的请求计时可能在响应头到达后结束，因此还须限时等待完整响应。超时和中断均取消请求，超时归类为 `TRANSPORT`，中断恢复线程标志并报告取消。用[重排回环测试](../../providers/nonchain-openai/src/test/java/io/github/nondirectional/nonchain/openai/RerankTransportTest.java)发出首字节后暂扣其余正文，确认客户端仍能返回错误并关闭。
 
 ## Agent 运行隔离
 
@@ -165,6 +166,8 @@ for (var entry : source.entrySet()) {
 
 `RunState` 只跟踪本次运行。先在本轮工作副本按完整工具组插入 Skill，再拼接前缀和已加载历史。先加入可变长度的前缀会让 Skill 的位置偏移。用户可写资料以 JSON 字符串数组放在独立用户消息中，适配器准备结果只允许在本次原始用户输入内部规范化内容。单独比较系统消息和工具消息两组内容会漏掉跨组移动，单比角色也无法发现转向和收尾换位。[组装测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ContextAssemblyTest.java)同时检查历史工具组、转向和收尾，确认会话只新增真实交互。
 
+宿主参考资料和隐式委派结果写入模型可见 JSON 前，按 `StoredJson.MAX_STRING_LENGTH` 检查每个业务字符串。超过 20,000,000 个 UTF-16 代码单元时，用固定占位替换整项，保留数组位置、委派 ID、结果状态和同批其他内容。持久化编解码器严格拒绝超限字符串。用[参考资料边界测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/ContextProviderTest.java)核对恰好达到上限和超限的两项，用[隐式交付测试](../../nonchain-agent/src/test/java/io/github/nondirectional/nonchain/agent/BackgroundDeliveryTest.java)核对同批正常结果与父运行终态。
+
 Skill 策略回调也可能撤回模型的私密、流式、工具或多系统消息能力。读取模型声明期间也可能反向撤销 Skill。交给 `prepare` 前和实际发送前都要在读取两处能力声明的前后复核授权。仅拦截发送仍可能把资料交给已经无权处理的准备函数。私密适配器还能从 JVM 接口抛出带正文的受检异常，须返回统一失败结果并保留终态和 Trace。用[本地兼容端点](../../examples/integration-tests/src/test/java/io/github/nondirectional/nonchain/examples/ProviderPrivacyTest.java)分别接收同步和流式请求，在错误正文回显资料标记，核对适配器观察器、Agent 录制策略和诊断零调用，进度、Trace 和公开错误不含标记。
 
 ## Token 预算与计量
@@ -234,6 +237,8 @@ Skill 策略回调也可能撤回模型的私密、流式、工具或多系统�
 基础文本路径只需要 `document` 和 `core`。格式读取器由应用显式选择，用可选依赖隔离第三方库。跨模块组合语义或结构化切分时，模型调用留在应用。仓库外先只声明 `nonchain-document`，运行[两个纯文本示例](../../nonchain-document/README.md)，再用[七份原件](../../nonchain-document/src/test/java/io/github/nondirectional/nonchain/document/DocumentSamplesTest.java)验证正文、页序和片段来源。
 
 结构化输入须按正文中的引用顺序读取。仅投影段落文字会漏掉 Word 内容控件中的嵌图和嵌套正文，按文件中的图片集合补齐又会改变次序或引用次数。用[包含表格和嵌套控件的样本](../../nonchain-document/src/test/java/io/github/nondirectional/nonchain/document/DocxDocumentReaderTest.java)检查同一图片两次出现、段内前后文字及正文块号。普通 PDF 不调用 OCR，扫描件未配置引擎时保留原有稀疏内容。配置后逐页识别。空白页可返回空字符串，进程超时、异常和缺失结果必须中止，不能把缺页文档作为成功结果交付。
+
+OCR 正文读取和终止进程同时失败时，读取异常是主异常，进程清理异常附入 `getSuppressed()`。读取成功后清理失败直接报告。用[OCR 测试](../../nonchain-document/src/test/java/io/github/nondirectional/nonchain/document/OcrEngineTest.java)模拟进程无法终止，核对两条路径的异常优先级。
 
 `chunkIndex` 是最终交付顺序。页和行从 1 开始，元素、片段及 UTF-16 偏移从 0 开始。切分预算包含重叠，重叠不得阻止下一片前进。保留分隔符时，避免把窗首空格单独切出再过滤掉。例如大小 4、无重叠切分 `abcd efghi` 应保留第二片的首空格。组合切分只对文字递交下一级，原子片的预算判断仍要贯穿所有层，不能为了标记超长而把表格或图片发送给模型。
 

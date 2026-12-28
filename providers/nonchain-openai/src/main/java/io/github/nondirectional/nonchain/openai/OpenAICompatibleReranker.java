@@ -14,6 +14,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Calls the compatible /rerank extension without exposing document or search types. */
 public final class OpenAICompatibleReranker implements RerankModel, AutoCloseable {
@@ -23,15 +26,21 @@ public final class OpenAICompatibleReranker implements RerankModel, AutoCloseabl
     private final URI endpoint;
     private final String apiKey;
     private final String model;
+    private final Duration timeout;
     private final HttpClient client;
 
     public OpenAICompatibleReranker(String endpoint, String apiKey, String model) {
+        this(endpoint, apiKey, model, Duration.ofMinutes(3));
+    }
+
+    OpenAICompatibleReranker(String endpoint, String apiKey, String model, Duration timeout) {
         if (model == null || model.isBlank()) {
             throw new IllegalArgumentException("Model name must not be blank");
         }
         this.endpoint = URI.create(OpenAIClients.baseUrl(endpoint) + "/rerank");
         this.apiKey = OpenAIClients.checkedKey(apiKey);
         this.model = model;
+        this.timeout = timeout;
         this.client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30))
                 .followRedirects(HttpClient.Redirect.NEVER).build();
     }
@@ -51,25 +60,40 @@ public final class OpenAICompatibleReranker implements RerankModel, AutoCloseabl
         if (topN > 0 && topN < candidates.size()) {
             body.put("top_n", topN);
         }
-        var builder = HttpRequest.newBuilder(endpoint).timeout(Duration.ofMinutes(3))
+        var builder = HttpRequest.newBuilder(endpoint).timeout(timeout)
                 .header("Content-Type", "application/json; charset=utf-8")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
         if (apiKey != null) {
             builder.header("Authorization", "Bearer " + apiKey);
         }
-        HttpResponse<byte[]> response;
-        try {
-            response = client.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new CancellationException("Rerank interrupted");
-        } catch (IOException failure) {
-            throw ProviderException.transport();
-        }
+        var response = exchange(builder.build());
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw ProviderException.http(response.statusCode());
         }
         return decode(response.body());
+    }
+
+    private HttpResponse<byte[]> exchange(HttpRequest request) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new CancellationException("Rerank interrupted");
+        }
+        // The JDK 21 request timer can stop at response headers. Bound the complete body as well.
+        var pending = client.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
+        try {
+            return pending.get(TimeUnit.NANOSECONDS.convert(timeout), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException expired) {
+            pending.cancel(true);
+            throw ProviderException.transport();
+        } catch (InterruptedException interrupted) {
+            pending.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new CancellationException("Rerank interrupted");
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof Error fatal) {
+                throw fatal;
+            }
+            throw ProviderException.transport();
+        }
     }
 
     private static List<Score> decode(byte[] response) {

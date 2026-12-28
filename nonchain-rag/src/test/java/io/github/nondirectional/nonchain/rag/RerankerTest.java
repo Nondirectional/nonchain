@@ -28,6 +28,19 @@ class RerankerTest {
     }
 
     @Test
+    void rejectsUnpairedSurrogatesBeforeSendingAndPreservesSupplementaryCharacters() {
+        for (var invalid : List.of("query \uD83D", "query \uDD0D")) {
+            assertThrows(IllegalArgumentException.class, () -> unused.rerank(invalid, List.of(hit(0))));
+        }
+        String valid = "query \uD83D\uDD0D";
+        var ranker = Reranker.of((query, texts, n) -> {
+            assertEquals(valid, query);
+            return List.of(new Score(0, 1));
+        });
+        assertEquals(List.of(hit(0).withScore(1)), ranker.rerank(valid, List.of(hit(0))));
+    }
+
+    @Test
     void emptySkipsService() {
         assertTrue(unused.rerank("query", List.of()).isEmpty());
     }
