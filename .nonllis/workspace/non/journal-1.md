@@ -822,3 +822,23 @@
 - 记录　委派取消用例用适配器类型定位检查入口。隔离对照证实单用准备计数可导致假通过。
 - 记录　派发两次独立只读评审。首轮通过，补充规范后复验及终审通过。
 - 记录　外部集成验证范围为 Reactor 本地夹具。
+
+
+## Session 47: 发布 1.0.1 本地补丁版本
+<!-- nonllis:session 47 -->
+
+- **Date**: 2026-12-28 · **Task**: 12-28-release-1-0-1 · **Branch**: `main`
+- 摘要　发布 1.0.1 本地补丁版本：统一 22 个 POM 版本与 SCM 标签属性、更新 CHANGELOG 和发行文档，产出可复现的本地 Maven 分发包。
+- 提交　`a16d2f03e2c2e93fe536fda6a63776413831ace3` chore: release 1.0.1
+- 验证　mvn -B -ntp -Pcoverage,release clean verify passed（工作区与 git archive 干净导出树各执行一次，17 个模块全部通过）
+- 验证　mvn -B -ntp -f nonchain-parent/pom.xml clean verify passed（父工程独立构建通过，Model-only 输出正常）
+- 验证　python3 scripts/verify-modules.py passed（版本 1.0.1 模块边界与字节码引用核对通过）
+- 验证　python3 scripts/test_verify_modules.py passed（模块检查器单元测试全部通过）
+- 验证　python3 scripts/test_local_docker.py passed（容器脚本单元测试全部通过）
+- 验证　python3 scripts/test_package_release.py passed（在 release 构建后按序执行全部通过）
+- 验证　python3 scripts/package-release.py 与 sha256sum 双层摘要校验 passed（内外两层摘要核对一致）
+- 验证　bash integrations/nonchain-jdbc/test-jdbc.sh -o passed（MySQL 与 PostgreSQL 真实存储契约及多用户测试通过）
+- 验证　bash integrations/nonchain-elasticsearch/test-elasticsearch.sh -o passed（Elasticsearch 真实实例测试通过，临时容器均已回收）
+- 验证　隔离 Maven 仓库消费验证 passed（model-only 离线构建与 BOM 多模块消费应用编译及类加载来源核对通过）
+- 验证　git diff --check passed
+- 复核　independent review (acp_delegate runId del_76sys2_u4gh (/tmp/acp-delegate/del_76sys2_u4gh.out)): 独立只读评审范围覆盖本次全部发版文件、CHANGELOG、发行文档与验证证据，结论为通过（报告首行 DONE PASS）：各 POM 版本与 SCM 标签一致，文档链接与历史版本说明核对无误，产品源码与部署配置未改动，验证日志与分发包摘要属实。评审提出的两条补充建议均已落实并在干净源码导出树上复验通过。

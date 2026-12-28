@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 46
+- **Total Sessions**: 47
 - **Last Active**: 2026-12-28
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~824 | Active |
+| `journal-1.md` | ~844 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 47 | 2026-12-28 | 发布 1.0.1 本地补丁版本 | `a16d2f03e2c2e93fe536fda6a63776413831ace3` | `main` |
 | 46 | 2026-12-28 | 修复 2026-12-28 每日审计确认的 17 项问题 | `388834e9bbece03b1f43c40fc2c50d3c3ec39222` | `main` |
 | 45 | 2026-12-28 | P7-05 验证发布制品并完成 1.0.0 本地发布 | `6dacd0a54cc0f0771e443401006186f60fef6792` | `main` |
 | 44 | 2026-12-28 | P7-04 统一 1.0 文档并演示旧数据核验 | `9ef94e9a483d0206b85218ead96ccc902366ba1e` | `main` |
